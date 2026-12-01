@@ -133,7 +133,7 @@ impl<M: ConcurrencyMode> SignalDecoder<M> {
     /// `worker_count` remains part of the constructor shape for the future
     /// owned-task worker pool, but is intentionally unused by the safe
     /// synchronous implementation.
-    fn new(_worker_count: usize) -> Self {
+    pub(crate) fn new(_worker_count: usize) -> Self {
         Self {
             orders: Mutex::new(Vec::new()),
         }

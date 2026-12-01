@@ -158,8 +158,17 @@ mod internal {
         /// todo
         type ErrorRef: ErrorRef;
 
+        /// Cloneable ownership of a decoded batch result.
+        type Shared: Clone;
+
         /// todo
         fn new (input: Self::Input) -> Result<Self, Self::ErrorRef> where Self: Sized;
+
+        /// Stores a decoded batch result in a cloneable owner.
+        fn share(result: BatchResult<Self::ConcurrencyMode, C>) -> Self::Shared;
+
+        /// Obtains a batch reference from a shared owner.
+        fn from_shared(shared: Self::Shared) -> Result<Self, Self::ErrorRef> where Self: Sized;
     }
 
     /// An owned batch pointer.
@@ -245,6 +254,8 @@ mod internal {
 
         type ErrorRef = RcErrorRef<C>;
 
+        type Shared = Rc<BatchResult<Local, C>>;
+
         fn new(input: Rc<BatchResult<Local, C>>) -> Result<Self, RcErrorRef<C>> {
             match input.deref() {
                 Ok(_) => Ok(Self(input)),
@@ -255,6 +266,14 @@ mod internal {
                     }
                 },
             }
+        }
+
+        fn share(result: BatchResult<Local, C>) -> Self::Shared {
+            Rc::new(result)
+        }
+
+        fn from_shared(shared: Self::Shared) -> Result<Self, Self::ErrorRef> {
+            Self::new(shared)
         }
     }
 
@@ -352,6 +371,8 @@ mod internal {
 
         type ErrorRef = GuardErrorRef<C>;
 
+        type Shared = Arc<BatchResult<Atomic, C>>;
+
         fn new<'a>(input: Guard<Option<Arc<BatchResult<Atomic, C>>>>) -> Result<Self, GuardErrorRef<C>> {
             match input.as_ref() {
                 Some(result) => match result.as_ref() {
@@ -366,6 +387,14 @@ mod internal {
                 },
                 None => panic!("GuardBatchRef invariant violated: Guard was None "),
             }
+        }
+
+        fn share(result: BatchResult<Atomic, C>) -> Self::Shared {
+            Arc::new(result)
+        }
+
+        fn from_shared(shared: Self::Shared) -> Result<Self, Self::ErrorRef> {
+            Self::new(Guard::from_inner(Some(shared)))
         }
     }
 
@@ -420,7 +449,7 @@ mod internal {
     }
 
     impl<M: ConcurrencyMode> Pod5Context<M> {
-        fn new(
+        pub(crate) fn new(
             batch_registry: BatchRegistry<M>,
             signal_decoder: SignalDecoder<M>,
         ) -> Self {
@@ -620,6 +649,8 @@ use crate::file::{
     pod5::Pod5Contract,
     table::{ReadTable, RunInfoTable, SignalTable, TableError},
 };
+use crate::file::distribution::BatchRegistry;
+use crate::io::decoder::SignalDecoder;
 use crate::io::mmap::Mmap;
 use crate::record::batch::TableName;
 #[cfg(feature = "backend")]
@@ -666,6 +697,7 @@ pub(crate) use self::internal::{
 
 #[cfg(feature = "backend")]
 pub(crate) use self::internal::{Pod5Context, Pod5ContextHandle, RefCounted};
+pub(crate) use self::internal::WeakRefCounted;
 
 
 #[must_use]
@@ -1102,16 +1134,27 @@ impl ReaderBuilder {
             });
         }
 
-        let pod5 = Pod5::new(
+        let pod5 = M::RefCounted::new(Pod5::new(
             self.hint_threshold,
             self.hint_lookahead,
             run_info_table,
             read_table,
             signal_table,
             mmap,
-        );
+        ));
+        let batch_registry = BatchRegistry::new(pod5.clone());
+        let context = M::RefCounted::new(Pod5Context::new(
+            batch_registry,
+            SignalDecoder::new(0),
+        ));
+        let (_, weak_context) = context.clone().downgrade();
+        pod5.run_info_table().set_context(weak_context.clone());
+        pod5.read_table().set_context(weak_context.clone());
+        pod5.signal_table().set_context(weak_context);
+
         Ok(Reader {
             pod5,
+            context,
             file_identifier: layout.file_identifier,
             software: layout.software,
             pod5_version: layout.pod5_version,
@@ -1161,6 +1204,38 @@ impl Error for OpenError {
 #[cfg(test)]
 mod lookahead_tests {
     use super::*;
+    use std::path::PathBuf;
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join(name)
+    }
+
+    fn assert_read_batch_is_repeatable<M: ConcurrencyMode>(reader: &Reader<M>) {
+        assert!(reader.read_table().context().is_some());
+
+        // A public iterator and indexed lookup may revisit a batch arbitrarily.
+        // Exercise more acquisitions than the former one-use tracker budget.
+        for _ in 0..4 {
+            let batch = match reader
+                .context
+                .batch_registry()
+                .get_read_batch(BatchIndex::new(0))
+            {
+                Ok(batch) => batch,
+                Err(_) => panic!("the valid fixture's first read batch must decode"),
+            };
+            assert_eq!(batch.as_record_batch().num_rows(), 3);
+        }
+
+        assert!(reader
+            .context
+            .batch_registry()
+            .get_read_batch(BatchIndex::new(u32::MAX))
+            .is_err());
+    }
 
     #[test]
     fn initial_prefetch_is_bounded_per_table() {
@@ -1180,6 +1255,28 @@ mod lookahead_tests {
         assert_eq!(lookahead.checked_next_batch_index(BatchIndex::new(0), 2), None);
         assert_eq!(lookahead.checked_next_batch_index(BatchIndex::new(u32::MAX), usize::MAX), None);
     }
+
+    #[test]
+    fn reader_context_reacquires_batches_in_local_and_atomic_modes() {
+        let path = fixture("real-vbz.pod5");
+        let local = ReaderBuilder::new().open_local(&path).unwrap();
+        assert_read_batch_is_repeatable(&local);
+
+        let concurrent = ReaderBuilder::new().open_concurrent(&path).unwrap();
+        assert_read_batch_is_repeatable(&concurrent);
+    }
+
+    #[test]
+    fn table_context_slots_do_not_create_a_strong_reference_cycle() {
+        let weak_context = {
+            let reader = ReaderBuilder::new().open_local(fixture("real-vbz.pod5")).unwrap();
+            let (_, weak_context) = reader.context.clone().downgrade();
+            assert!(reader.signal_table().context().is_some());
+            weak_context
+        };
+
+        assert!(weak_context.upgrade().is_none());
+    }
 }
 
 /// An open POD5 file.
@@ -1187,7 +1284,8 @@ mod lookahead_tests {
 /// `M` selects single-threaded ([`Local`]) or thread-shared ([`Atomic`])
 /// reference counting for the batches handed out by the reader.
 pub struct Reader<M: ConcurrencyMode> {
-    pod5: Pod5<M>,
+    pod5: M::RefCounted<Pod5<M>>,
+    context: M::RefCounted<Pod5Context<M>>,
     file_identifier: String,
     software: String,
     pod5_version: String,

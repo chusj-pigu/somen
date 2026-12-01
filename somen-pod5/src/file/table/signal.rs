@@ -1,4 +1,5 @@
 // standard
+use std::sync::OnceLock;
 
 // third party
 // local
@@ -7,6 +8,8 @@ use crate::{
         reader::{
             RefCounted,
             ConcurrencyMode,
+            Pod5Context,
+            WeakRefCounted,
         },
         ipc_reader::{
             IPCReader,
@@ -77,6 +80,9 @@ pub struct SignalTable<M: ConcurrencyMode> {
 
     /// The file-absolute byte offset at which this table's IPC file starts.
     table_offset: usize,
+
+    /// Weak access to the reader-owned context used by public record APIs.
+    context: OnceLock<M::WeakRefCounted<Pod5Context<M>>>,
 }
 
 impl<M: ConcurrencyMode> SignalTable<M> {
@@ -95,6 +101,7 @@ impl<M: ConcurrencyMode> SignalTable<M> {
                 batch_index_lookup: M::RefCounted::new(batch_index_lookup),
                 mmap,
                 table_offset: table_range.start(),
+                context: OnceLock::new(),
             },
             metadata
         ))
@@ -102,6 +109,16 @@ impl<M: ConcurrencyMode> SignalTable<M> {
 
     pub(crate) fn get_ipc_reader(&self) -> &IPCReader {
         &self.ipc_reader
+    }
+
+    pub(crate) fn set_context(&self, context: M::WeakRefCounted<Pod5Context<M>>) {
+        if self.context.set(context).is_err() {
+            panic!("signal table context initialized more than once");
+        }
+    }
+
+    pub(crate) fn context(&self) -> Option<M::RefCounted<Pod5Context<M>>> {
+        self.context.get()?.upgrade()
     }
 
     /// Returns the number of record batches in the table.
