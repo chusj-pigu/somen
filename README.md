@@ -33,9 +33,10 @@ use somen::bam;
 POD5 is available separately as `somen-pod5` and is not a `somen` feature.
 Its implementation is incomplete: some read and signal codec operations are
 not yet implemented. Do not rely on it for production POD5 processing yet.
-The `somen-pod5` `simd-*` feature flags currently do not enable SIMD; signal
-codec operations use the scalar implementation. Arrow IPC body compression is
-currently rejected; this is separate from POD5's VBZ signal compression.
+`somen-pod5` has no SIMD feature flags; signal codec operations use the
+scalar implementation, and SIMD acceleration is planned future work. Arrow
+IPC body compression is currently rejected; this is separate from POD5's VBZ
+signal compression.
 
 ### Building the workspace
 

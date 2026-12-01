@@ -20,12 +20,8 @@ ruzstd = "0.9.0"
 zstd = "0.13.3"
 
 [features]
-default = ["simd-auto"]
+default = []
 backend = []
-simd-auto = []
-simd-avx2 = []
-simd-ssse3 = []
-simd-neon = []
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.186"
