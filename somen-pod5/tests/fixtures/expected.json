@@ -1,0 +1,264 @@
+{
+  "pod5_version": "0.3.36",
+  "writer_options": {
+    "read_table_batch_size": 3,
+    "signal_table_batch_size": 4,
+    "max_signal_chunk_size": 1000
+  },
+  "files": {
+    "real-vbz.pod5": {
+      "batch_counts": {
+        "read": 3,
+        "signal": 4,
+        "run_info": 2
+      },
+      "row_counts": {
+        "read": 7,
+        "signal": 13,
+        "run_info": 2
+      },
+      "reads": [
+        {
+          "read_id": "00000000-0000-4000-8000-000000000001",
+          "read_number": 100,
+          "channel": 1,
+          "well": 1,
+          "num_samples": 4,
+          "signal_rows": 1,
+          "run_info_acquisition_id": "fixture-acquisition-0",
+          "signal_sha256": "8f09bec0d0bb821feb953520ce1ccc4d3f37c755ab2f02ebcb1aab3fa3702247",
+          "first_samples": [
+            -15,
+            -10,
+            3,
+            -53
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000002",
+          "read_number": 101,
+          "channel": 2,
+          "well": 2,
+          "num_samples": 1500,
+          "signal_rows": 2,
+          "run_info_acquisition_id": "fixture-acquisition-1",
+          "signal_sha256": "02f0efad9e8a70ccac2dce911ffacd8be84765e639a0945fcd13ed1dc73ca362",
+          "first_samples": [
+            0,
+            -38,
+            -35,
+            -30
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000003",
+          "read_number": 102,
+          "channel": 3,
+          "well": 1,
+          "num_samples": 2600,
+          "signal_rows": 3,
+          "run_info_acquisition_id": "fixture-acquisition-0",
+          "signal_sha256": "efaaa1522ffd883176faff754ba8c1e1e7cf8b11b4cbccdb1d4ee51162354712",
+          "first_samples": [
+            26,
+            35,
+            12,
+            39
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000004",
+          "read_number": 103,
+          "channel": 1,
+          "well": 2,
+          "num_samples": 999,
+          "signal_rows": 1,
+          "run_info_acquisition_id": "fixture-acquisition-1",
+          "signal_sha256": "f1f6e5b610600810c8a10ca41585940b78376fc0d58c1f6c1b0c1fad1db9dc42",
+          "first_samples": [
+            -4,
+            55,
+            34,
+            48
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000005",
+          "read_number": 104,
+          "channel": 2,
+          "well": 1,
+          "num_samples": 1000,
+          "signal_rows": 1,
+          "run_info_acquisition_id": "fixture-acquisition-0",
+          "signal_sha256": "38aaedf0842935b67b1a69d8010b3f48a80e1a5d588fffc486f1d54dcd93eaaa",
+          "first_samples": [
+            -42,
+            -4,
+            -5,
+            40
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000006",
+          "read_number": 105,
+          "channel": 3,
+          "well": 2,
+          "num_samples": 3100,
+          "signal_rows": 4,
+          "run_info_acquisition_id": "fixture-acquisition-1",
+          "signal_sha256": "c3f6357ef6eba30192203a5f92f4306a9f18cef950ff07ab185ff68bdc33ae3e",
+          "first_samples": [
+            -59,
+            -18,
+            14,
+            -2
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000007",
+          "read_number": 106,
+          "channel": 1,
+          "well": 1,
+          "num_samples": 17,
+          "signal_rows": 1,
+          "run_info_acquisition_id": "fixture-acquisition-0",
+          "signal_sha256": "d98e1de325681860f6f592a5fb41e846cdcf033fe5d38bcf1eb496e511a99c00",
+          "first_samples": [
+            -7,
+            -44,
+            -57,
+            -60
+          ]
+        }
+      ],
+      "signal_compression": "VbzSignal"
+    },
+    "real-uncompressed.pod5": {
+      "batch_counts": {
+        "read": 3,
+        "signal": 4,
+        "run_info": 2
+      },
+      "row_counts": {
+        "read": 7,
+        "signal": 13,
+        "run_info": 2
+      },
+      "reads": [
+        {
+          "read_id": "00000000-0000-4000-8000-000000000001",
+          "read_number": 100,
+          "channel": 1,
+          "well": 1,
+          "num_samples": 4,
+          "signal_rows": 1,
+          "run_info_acquisition_id": "fixture-acquisition-0",
+          "signal_sha256": "8f09bec0d0bb821feb953520ce1ccc4d3f37c755ab2f02ebcb1aab3fa3702247",
+          "first_samples": [
+            -15,
+            -10,
+            3,
+            -53
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000002",
+          "read_number": 101,
+          "channel": 2,
+          "well": 2,
+          "num_samples": 1500,
+          "signal_rows": 2,
+          "run_info_acquisition_id": "fixture-acquisition-1",
+          "signal_sha256": "02f0efad9e8a70ccac2dce911ffacd8be84765e639a0945fcd13ed1dc73ca362",
+          "first_samples": [
+            0,
+            -38,
+            -35,
+            -30
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000003",
+          "read_number": 102,
+          "channel": 3,
+          "well": 1,
+          "num_samples": 2600,
+          "signal_rows": 3,
+          "run_info_acquisition_id": "fixture-acquisition-0",
+          "signal_sha256": "efaaa1522ffd883176faff754ba8c1e1e7cf8b11b4cbccdb1d4ee51162354712",
+          "first_samples": [
+            26,
+            35,
+            12,
+            39
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000004",
+          "read_number": 103,
+          "channel": 1,
+          "well": 2,
+          "num_samples": 999,
+          "signal_rows": 1,
+          "run_info_acquisition_id": "fixture-acquisition-1",
+          "signal_sha256": "f1f6e5b610600810c8a10ca41585940b78376fc0d58c1f6c1b0c1fad1db9dc42",
+          "first_samples": [
+            -4,
+            55,
+            34,
+            48
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000005",
+          "read_number": 104,
+          "channel": 2,
+          "well": 1,
+          "num_samples": 1000,
+          "signal_rows": 1,
+          "run_info_acquisition_id": "fixture-acquisition-0",
+          "signal_sha256": "38aaedf0842935b67b1a69d8010b3f48a80e1a5d588fffc486f1d54dcd93eaaa",
+          "first_samples": [
+            -42,
+            -4,
+            -5,
+            40
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000006",
+          "read_number": 105,
+          "channel": 3,
+          "well": 2,
+          "num_samples": 3100,
+          "signal_rows": 4,
+          "run_info_acquisition_id": "fixture-acquisition-1",
+          "signal_sha256": "c3f6357ef6eba30192203a5f92f4306a9f18cef950ff07ab185ff68bdc33ae3e",
+          "first_samples": [
+            -59,
+            -18,
+            14,
+            -2
+          ]
+        },
+        {
+          "read_id": "00000000-0000-4000-8000-000000000007",
+          "read_number": 106,
+          "channel": 1,
+          "well": 1,
+          "num_samples": 17,
+          "signal_rows": 1,
+          "run_info_acquisition_id": "fixture-acquisition-0",
+          "signal_sha256": "d98e1de325681860f6f592a5fb41e846cdcf033fe5d38bcf1eb496e511a99c00",
+          "first_samples": [
+            -7,
+            -44,
+            -57,
+            -60
+          ]
+        }
+      ],
+      "signal_compression": "UncompressedSignal"
+    }
+  }
+}
