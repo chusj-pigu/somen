@@ -3,6 +3,7 @@ use std::{
     collections::HashMap,
     error::Error,
     fmt::{self, Display, Formatter},
+    panic::{catch_unwind, AssertUnwindSafe},
     sync::Arc,
 };
 // third party
@@ -385,6 +386,31 @@ fn validate_schema(schema: arrow::ipc::Schema<'_>) -> Result<(), IPCReaderError>
     Ok(())
 }
 
+// Buffer offsets are relative to the record-batch body. Arrow's FlatBuffer
+// verifier establishes that the metadata can be read, but Arrow later trusts
+// these values when slicing the body.
+fn validate_batch_buffers(
+    batch: arrow::ipc::RecordBatch<'_>,
+    body_len: usize,
+) -> Result<(), IPCReaderError> {
+    let invalid = || IPCReaderError::ParseError("invalid IPC record batch buffer range".into());
+    if let Some(buffers) = batch.buffers() {
+        for buffer in buffers {
+            let offset = usize::try_from(buffer.offset()).map_err(|_| invalid())?;
+            let length = usize::try_from(buffer.length()).map_err(|_| invalid())?;
+            let end = offset.checked_add(length).ok_or_else(invalid)?;
+            if end > body_len {
+                return Err(invalid());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn unexpected_arrow_panic(context: &'static str) -> IPCReaderError {
+    IPCReaderError::IpcError(format!("Arrow decoder panicked while {context}"))
+}
+
 fn reject_compression(batch: arrow::ipc::RecordBatch<'_>) -> Result<(), IPCReaderError> {
     if batch.compression().is_some() {
         return Err(IPCReaderError::IpcError(
@@ -473,7 +499,8 @@ impl IPCReader {
         }
 
         validate_schema(ipc_schema)?;
-        let schema = Arc::new(fb_to_schema(ipc_schema));
+        let schema = catch_unwind(AssertUnwindSafe(|| Arc::new(fb_to_schema(ipc_schema))))
+            .map_err(|_| unexpected_arrow_panic("converting IPC schema"))?;
         let mut decoder = FileDecoder::new(schema.clone(), footer.version());
         //decoder.
 
@@ -486,12 +513,20 @@ impl IPCReader {
                 let dictionary = message.header_as_dictionary_batch().ok_or_else(|| {
                     IPCReaderError::ParseError("expected dictionary batch header".to_string())
                 })?;
-                reject_compression(dictionary.data().ok_or_else(|| {
+                let batch = dictionary.data().ok_or_else(|| {
                     IPCReaderError::ParseError("missing dictionary data".to_string())
-                })?)?;
+                })?;
+                reject_compression(batch)?;
+                let body_len = total_len.checked_sub(metadata_len).ok_or_else(|| {
+                    IPCReaderError::ParseError("invalid IPC block range".to_string())
+                })?;
+                validate_batch_buffers(batch, body_len)?;
                 let block_buf = buffer.slice_with_length(start, total_len);
 
-                decoder.read_dictionary(block, &block_buf)?
+                catch_unwind(AssertUnwindSafe(|| {
+                    decoder.read_dictionary(block, &block_buf)
+                }))
+                .map_err(|_| unexpected_arrow_panic("decoding dictionary batch"))??;
             }
         }
 
@@ -555,8 +590,16 @@ impl IPCReader {
             IPCReaderError::ParseError("expected record batch header".to_string())
         })?;
         reject_compression(batch)?;
+        let body_len = block_len.checked_sub(metadata_len).ok_or_else(|| {
+            IPCReaderError::ParseError("invalid IPC block range".to_string())
+        })?;
+        validate_batch_buffers(batch, body_len)?;
         let data = self.buffer.slice_with_length(start, block_len);
-        match self.decoder.read_record_batch(block, &data) {
+        match catch_unwind(AssertUnwindSafe(|| {
+            self.decoder.read_record_batch(block, &data)
+        }))
+        .map_err(|_| unexpected_arrow_panic("decoding record batch"))?
+        {
             Ok(Some(batch)) => Ok(batch),
             Ok(None) => Err(IPCReaderError::Empty),
             Err(error) => Err(error.into()),

@@ -70,14 +70,6 @@ fn open_no_panic(path: &Path) -> Result<Result<(), OpenError>, ()> {
     .map_err(|_| ())
 }
 
-/// Panic messages of the known corruption bugs (see the `known_bug_*`
-/// `#[ignore]` tests below). Both originate in arrow-buffer when corrupted
-/// IPC buffer metadata is used to construct arrays without validation.
-const KNOWN_BUG_PANICS: [&str; 2] = [
-    "buffer not large enough",
-    "the offset of the new Buffer cannot exceed the existing length",
-];
-
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
@@ -88,9 +80,7 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 
 /// Corrupts `bytes` at `offset` with `pattern` and asserts that opening the
 /// corrupted copy either succeeds or returns an error, but never panics.
-/// Returns a description if an unexpected panic occurred. Panics matching
-/// the known arrow-buffer bug are tolerated so the sweep can keep running;
-/// that bug is tracked by the dedicated `#[ignore]` regression test.
+/// Returns a description if an unexpected panic occurred.
 fn assert_corruption_safe(
     scratch: &Path,
     original: &[u8],
@@ -107,13 +97,6 @@ fn assert_corruption_safe(
         ReaderBuilder::new().open_local(scratch).map(|_| ())
     })) {
         Ok(_) => None,
-        Err(payload)
-            if KNOWN_BUG_PANICS
-                .iter()
-                .any(|m| panic_message(payload.as_ref()).contains(m)) =>
-        {
-            None
-        }
         Err(payload) => Some(format!(
             "offset {offset} xor {pattern:#04x} panicked: {}",
             panic_message(payload.as_ref())
@@ -121,17 +104,10 @@ fn assert_corruption_safe(
     }
 }
 
-/// BUG (beads-worthy): corrupting a record-batch length field inside an
-/// embedded table makes `ReaderBuilder::open_local` panic instead of
-/// returning `OpenError::Table`. Reproduced at byte offset 31525 of
-/// `real-uncompressed.pod5` (inside the signal table): the panic originates
-/// in arrow-buffer `BooleanBuffer::new` with "buffer not large enough
-/// (bit_offset: 0, bit_len: 10, buffer_len: 0)", i.e. a decoded batch
-/// advertises more rows than its validity buffer holds and the open path
-/// does not validate buffer lengths before constructing arrays.
+/// A corrupted record-batch length must be reported as the signal table
+/// failing to open, rather than panicking in Arrow array construction.
 #[test]
-#[ignore = "bug: open_local panics in arrow-buffer (buffer not large enough) when a batch length byte is corrupted, instead of returning OpenError::Table"]
-fn known_bug_corrupt_batch_length_panics_in_arrow_buffer() {
+fn corrupt_batch_length_surfaces_table_error() {
     let bytes = std::fs::read(fixture("real-uncompressed.pod5")).unwrap();
     let mut corrupt = bytes;
     corrupt[31525] ^= 0x01;
@@ -143,16 +119,10 @@ fn known_bug_corrupt_batch_length_panics_in_arrow_buffer() {
     ));
 }
 
-/// BUG (beads-worthy): corrupting an IPC buffer length/offset field makes
-/// `ReaderBuilder::open_local` panic in arrow-buffer `Buffer::slice_with_length`
-/// ("the offset of the new Buffer cannot exceed the existing length") instead
-/// of returning `OpenError::Table`. Reproduced at offsets 21877 and 22270 of
-/// `real-vbz.pod5` (signal table region): corrupted FlatBuffers buffer
-/// metadata (length ~2.8e14, or offset ~7.2e16) is used to slice the mmap'd
-/// body without bounds validation.
+/// Corrupted IPC buffer offsets or lengths must be rejected before Arrow
+/// attempts to slice the record-batch body.
 #[test]
-#[ignore = "bug: open_local panics in arrow-buffer Buffer::slice_with_length on corrupted IPC buffer offset/length metadata, instead of returning OpenError::Table"]
-fn known_bug_corrupt_buffer_metadata_panics_in_arrow_buffer() {
+fn corrupt_buffer_metadata_surfaces_table_error() {
     let bytes = std::fs::read(fixture("real-vbz.pod5")).unwrap();
     for offset in [21877usize, 22270] {
         let mut corrupt = bytes.clone();
@@ -163,6 +133,16 @@ fn known_bug_corrupt_buffer_metadata_panics_in_arrow_buffer() {
             ReaderBuilder::new().open_local(&path),
             Err(OpenError::Table { .. })
         ));
+    }
+}
+
+/// The valid committed fixtures must remain readable through both concurrency
+/// modes while the IPC boundary checks are active.
+#[test]
+fn real_fixtures_open_locally_and_concurrently() {
+    for name in FIXTURES {
+        ReaderBuilder::new().open_local(fixture(name)).unwrap();
+        ReaderBuilder::new().open_concurrent(fixture(name)).unwrap();
     }
 }
 
