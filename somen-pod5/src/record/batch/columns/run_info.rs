@@ -24,20 +24,20 @@ pub struct RunInfoColumns {
     adc_max: Int16Array,
     adc_min: Int16Array,
     context_tags: SliceMapArray,
-    experiment_name: StringDictionary,
-    flow_cell_id: StringDictionary,
-    flow_cell_product_code: StringDictionary,
-    protocol_name: StringDictionary,
-    protocol_run_id: StringDictionary,
+    experiment_name: StringArray,
+    flow_cell_id: StringArray,
+    flow_cell_product_code: StringArray,
+    protocol_name: StringArray,
+    protocol_run_id: StringArray,
     protocol_start_time: EpochMillisArray,
-    sample_id: StringDictionary,
+    sample_id: StringArray,
     sample_rate: UInt16Array,
-    sequencing_kit: StringDictionary,
-    sequencer_position: StringDictionary,
-    sequencer_position_type: StringDictionary,
-    software: StringDictionary,
-    system_name: StringDictionary,
-    system_type: StringDictionary,
+    sequencing_kit: StringArray,
+    sequencer_position: StringArray,
+    sequencer_position_type: StringArray,
+    software: StringArray,
+    system_name: StringArray,
+    system_type: StringArray,
     tracking_id: SliceMapArray,
 }
 
@@ -99,30 +99,30 @@ impl RunInfoColumns {
     }
 
     /// Returns the stored down-casted experiment name column.
-    pub fn experiment_name_column(&self) -> &StringDictionary {
+    pub fn experiment_name_column(&self) -> &StringArray {
         &self.experiment_name
     }
 
     // --- Core Column ---
     /// Returns the stored down-casted flow cell identifier column.
-    pub fn flow_cell_id_column(&self) -> &StringDictionary {
+    pub fn flow_cell_id_column(&self) -> &StringArray {
         &self.flow_cell_id
     }
 
     // --- Core Column ---
     /// Returns the stored down-casted flow cell product code column.
-    pub fn flow_cell_product_code_column(&self) -> &StringDictionary {
+    pub fn flow_cell_product_code_column(&self) -> &StringArray {
         &self.flow_cell_product_code
     }
 
     /// Returns the stored down-casted protocol name column.
-    pub fn protocol_name_column(&self) -> &StringDictionary {
+    pub fn protocol_name_column(&self) -> &StringArray {
         &self.protocol_name
     }
 
     // --- Core Column ---
     /// Returns the stored down-casted protocol run identifier column.
-    pub fn protocol_run_id_column(&self) -> &StringDictionary {
+    pub fn protocol_run_id_column(&self) -> &StringArray {
         &self.protocol_run_id
     }
 
@@ -133,7 +133,7 @@ impl RunInfoColumns {
     }
 
     /// Returns the stored down-casted sample identifier column.
-    pub fn sample_id_column(&self) -> &StringDictionary {
+    pub fn sample_id_column(&self) -> &StringArray {
         &self.sample_id
     }
 
@@ -145,34 +145,34 @@ impl RunInfoColumns {
 
     // --- Core Column ---
     /// Returns the stored down-casted sequencing kit column.
-    pub fn sequencing_kit_column(&self) -> &StringDictionary {
+    pub fn sequencing_kit_column(&self) -> &StringArray {
         &self.sequencing_kit
     }
 
     // --- Core Column ---
     /// Returns the stored down-casted sequencer position column.
-    pub fn sequencer_position_column(&self) -> &StringDictionary {
+    pub fn sequencer_position_column(&self) -> &StringArray {
         &self.sequencer_position
     }
 
     /// Returns the stored down-casted sequencer position type column.
-    pub fn sequencer_position_type_column(&self) -> &StringDictionary {
+    pub fn sequencer_position_type_column(&self) -> &StringArray {
         &self.sequencer_position_type
     }
 
     /// Returns the stored down-casted acquisition software description column.
-    pub fn software_column(&self) -> &StringDictionary {
+    pub fn software_column(&self) -> &StringArray {
         &self.software
     }
 
     /// Returns the stored down-casted system name column.
-    pub fn system_name_column(&self) -> &StringDictionary {
+    pub fn system_name_column(&self) -> &StringArray {
         &self.system_name
     }
 
     // --- Core Column ---
     /// Returns the stored down-casted system type column.
-    pub fn system_type_column(&self) -> &StringDictionary {
+    pub fn system_type_column(&self) -> &StringArray {
         &self.system_type
     }
 

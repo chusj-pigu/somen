@@ -28,19 +28,6 @@ pub enum LargeDataSet {
     Raw(SignalListArray),
 }
 
-impl LargeDataSet {
-    /// Returns the value stored at the given batch row.
-    ///
-    /// Returns `Ok(None)` if the value is null.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the row index is out of bounds.
-    pub fn index2(&self, index: BatchRowIndex) -> Result<Option<LargeData>, IndexOutOfBounds> {
-        unimplemented!()
-    }
-}
-
 impl TryFromArrayRef for LargeDataSet {
     #[inline]
     fn try_from_array_ref(array_ref: &ArrayRef) -> Result<Self, SchemaError> {
