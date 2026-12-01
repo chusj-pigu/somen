@@ -16,6 +16,11 @@ dockerfile = ".jbox/Dockerfile"
 [workspace]
 mount = "/workspace/project"
 
+# Host path is relative to the primary Somen checkout.
+[[repos]]
+path = "../nagashi"
+mount = "/workspace/nagashi"
+
 [network]
 internet = true
 host = false
