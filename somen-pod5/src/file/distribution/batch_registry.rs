@@ -5,9 +5,6 @@
 // local
 use crate::{
     file::{
-        Pod5,
-        distribution::{
-        },
         pod5::Pod5Contract,
         table::{
             internal::{
@@ -17,27 +14,23 @@ use crate::{
             },
             ReadTable,
             RunInfoTable,
-            SignalTable,
-        }
-    },
-    io::{
-        reader::{
-            BatchRefOf,
-            ConcurrencyMode,
-            ErrorRefOf,
-            InitialBatchRef,
+        SignalTable,
         },
-        mmap::ByteRange,
+        Pod5,
     },
-    record::batch::{
-        BatchIndex,
-        BatchResult,
-        internal::{
-            RunInfoColumns,
-            ReadColumns,
-            SignalColumns,
-            BatchColumns
+    io::reader::{BatchRefOf, ConcurrencyMode, ErrorRefOf, InitialBatchRef},
+    record::{
+        batch::{
+            BatchIndex,
+            BatchResult,
+            internal::{
+                RunInfoColumns,
+                ReadColumns,
+                SignalColumns,
+                BatchColumns,
+            },
         },
+        iter::ReadTableIter,
     },
 };
 use crate::file::table::BatchProvider;
@@ -97,6 +90,11 @@ impl<M: ConcurrencyMode> BatchRegistry<M> {
         )
     }
 
+    /// Loads a run-info batch while preserving an owned [`BatchError`](crate::record::batch::BatchError).
+    pub(crate) fn load_run_info_batch(&self, index: BatchIndex) -> BatchResult<M, RunInfoColumns> {
+        <RunInfoTable<M> as RunInfoTableContract<M>>::get_batch(self.pod5.run_info_table(), index)
+    }
+
     /// todo
     pub(crate) fn get_read_batch(&self, index: BatchIndex) -> Result<BatchRefOf<M, ReadColumns>, ErrorRefOf<M, ReadColumns>> {
         self.get_batch(
@@ -105,11 +103,35 @@ impl<M: ConcurrencyMode> BatchRegistry<M> {
         )
     }
 
+    /// Loads a read batch while preserving an owned [`BatchError`](crate::record::batch::BatchError).
+    pub(crate) fn load_read_batch(&self, index: BatchIndex) -> BatchResult<M, ReadColumns> {
+        <ReadTable<M> as ReadTableContract<M>>::get_batch(self.pod5.read_table(), index)
+    }
+
     /// todo
     pub(crate) fn get_signal_batch(&self, index: BatchIndex) -> Result<BatchRefOf<M, SignalColumns>, ErrorRefOf<M, SignalColumns>> {
         self.get_batch(
             index,
             self.pod5.signal_table(),
+        )
+    }
+
+    /// Loads a signal batch while preserving an owned [`BatchError`](crate::record::batch::BatchError).
+    pub(crate) fn load_signal_batch(&self, index: BatchIndex) -> BatchResult<M, SignalColumns> {
+        <SignalTable<M> as SignalTableContract<M>>::get_batch(self.pod5.signal_table(), index)
+    }
+
+    /// Creates a read iterator that retains the reader context and yields only
+    /// reads associated with one acquisition identifier.
+    pub(crate) fn read_iter_for_acquisition(
+        &self,
+        context: M::RefCounted<crate::io::reader::Pod5Context<M>>,
+        acquisition_id: String,
+    ) -> ReadTableIter<M> {
+        ReadTableIter::for_acquisition(
+            context,
+            self.pod5.read_table().batch_index_lookup(),
+            acquisition_id,
         )
     }
 }

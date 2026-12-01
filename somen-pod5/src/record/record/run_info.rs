@@ -31,14 +31,17 @@ use crate::{
                 Indexable,
             },
         },
+        iter::{
+            ReadTableIter,
+            ReadTableIterContract,
+            ReadSignalBufferIter,
+            ReadSignalBufferIterContract,
+        },
         Record,
         types::FlatMap,
     },
 };
 use crate::io::reader::ConcurrencyMode;
-use crate::record::batch::internal::ReadColumns;
-use crate::record::ReadRecord;
-use crate::record::record::read::ReadRecordContract;
 
 /// Error raised when a mandatory column in a `RunInfoBatch` contains an invalid null value.
 ///
@@ -148,17 +151,20 @@ impl Error for RunInfoError {
 
 /// Defines the operations of a `RunInfoRecord`.
 pub trait RunInfoRecordContract<R: ReferenceModel>: Record<R> {
-    /// The [`ReadRecordContract`] implementation returned by [`reads()`](Self::reads).
-    type ReadRecord: ReadRecordContract<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<ReadColumns>>;
+    /// The iterator returned by [`reads`](Self::reads).
+    type ReadIter: ReadTableIterContract<R::ConcurrencyMode>;
+
+    /// The iterator returned by [`signal_buffers`](Self::signal_buffers).
+    type SignalBufferIter: ReadSignalBufferIterContract<R::ConcurrencyMode>;
 
     /// The type of [`Error`] which can be returned.
     type RunInfoError: Error;
 
-    /// Returns the [`ReadRecords`](Self::ReadRecord) of the run.
-    fn reads() -> Self::ReadRecord;
+    /// Returns the reads whose `run_info` identifier matches this acquisition.
+    fn reads(&self) -> Result<Self::ReadIter, Self::RunInfoError>;
 
-    /// Returns the `SignalBuffers` of the [`ReadRecords`](Self::ReadRecord) of the run.
-    fn signal_buffers() -> <Self::ReadRecord as ReadRecordContract<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<ReadColumns>>>::SignalBuffer;
+    /// Returns read-level signal buffers for reads in this acquisition.
+    fn signal_buffers(&self) -> Result<Self::SignalBufferIter, Self::RunInfoError>;
     
     // --- Core Column ---
     /// Returns the stored down-casted acquisition identifier.
@@ -287,16 +293,22 @@ impl<R: ReferenceModel> Record<R> for RunInfoRecord<R> {
 }
 
 impl<R: ReferenceModel> RunInfoRecordContract<R> for RunInfoRecord<R> {
-    type ReadRecord = ReadRecord<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<ReadColumns>>;
+    type ReadIter = ReadTableIter<R::ConcurrencyMode>;
+
+    type SignalBufferIter = ReadSignalBufferIter<R::ConcurrencyMode>;
     
     type RunInfoError = RunInfoError;
 
-    fn reads() -> Self::ReadRecord {
-        todo!()
+    fn reads(&self) -> Result<Self::ReadIter, RunInfoError> {
+        let acquisition_id = self.acquisition_id()?.to_owned();
+        let context = self.pod5_context_handle.ref_counted();
+        Ok(context
+            .batch_registry()
+            .read_iter_for_acquisition(context.clone(), acquisition_id))
     }
 
-    fn signal_buffers() -> <Self::ReadRecord as ReadRecordContract<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<ReadColumns>>>::SignalBuffer {
-        todo!()
+    fn signal_buffers(&self) -> Result<Self::SignalBufferIter, RunInfoError> {
+        Ok(ReadSignalBufferIter::new(self.reads()?))
     }
 
     fn acquisition_id(&self) -> Result<&str, RunInfoError> {

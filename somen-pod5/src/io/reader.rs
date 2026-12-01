@@ -471,6 +471,9 @@ mod internal {
         /// todo
         fn new(inner: M::RefCounted<Pod5Context<M>>) -> Self;
 
+        /// Returns a strong reference to the reader context.
+        fn ref_counted(&self) -> M::RefCounted<Pod5Context<M>>;
+
         /// todo
         fn into_stored(self) -> StoredPod5ContextHandle<M>;
     }
@@ -495,6 +498,10 @@ mod internal {
     impl<M: ConcurrencyMode> Pod5ContextHandle<M> for InitialPod5ContextHandle<M> {
         fn new(inner: M::RefCounted<Pod5Context<M>>) -> Self {
             Self(Rc::new(inner))
+        }
+
+        fn ref_counted(&self) -> M::RefCounted<Pod5Context<M>> {
+            self.0.as_ref().clone()
         }
 
         fn into_stored(self) -> StoredPod5ContextHandle<M> {
@@ -523,6 +530,10 @@ mod internal {
     impl<M: ConcurrencyMode> Pod5ContextHandle<M> for StoredPod5ContextHandle<M> {
         fn new(inner: M::RefCounted<Pod5Context<M>>) -> Self {
             Self(inner)
+        }
+
+        fn ref_counted(&self) -> M::RefCounted<Pod5Context<M>> {
+            self.0.clone()
         }
 
         fn into_stored(self) -> StoredPod5ContextHandle<M> {

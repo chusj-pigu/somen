@@ -7,14 +7,22 @@ mod signal;
 pub use self::{
     run_info::{
         RunInfoIter,
-        RunInfoIterContract
+        RunInfoIterContract,
+        RunInfoTableIter,
+        RunInfoTableIterContract,
     },
     read::{
         ReadIter,
         ReadIterContract,
+        ReadTableIter,
+        ReadTableIterContract,
     },
     signal::{
+        SignalIter,
+        SignalIterContract,
         SignalBufferIter,
         SignalBufferIterContract,
+        ReadSignalBufferIter,
+        ReadSignalBufferIterContract,
     }
 };

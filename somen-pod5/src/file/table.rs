@@ -25,7 +25,11 @@ use crate::{
     }
 };
 use crate::io::mmap::ByteRange;
-use crate::record::batch::{BatchIndex, BatchResult};
+use crate::{
+    record::batch::{BatchError, BatchIndex, BatchResult},
+    record::ReadError,
+    file::FileRowIndex,
+};
 
 mod run_info;
 mod read;
@@ -59,6 +63,59 @@ pub enum TableError {
 
     /// The reader failed to decode the batch.
     DecodingFailure(IPCReaderError),
+}
+
+/// Errors returned while constructing or iterating table records.
+#[derive(Debug)]
+pub enum TableAccessError {
+    /// Decoding or schema validation failed while loading a batch.
+    Batch(BatchError),
+
+    /// The requested row does not have a corresponding record batch.
+    RowOutOfBounds(FileRowIndex),
+
+    /// The reader context that owns the table has already been dropped.
+    ContextUnavailable,
+
+    /// An internal reference conversion contradicted a successfully decoded batch.
+    ReferenceConstruction,
+
+    /// A read record could not be inspected or converted while iterating.
+    Read(ReadError),
+}
+
+impl Display for TableAccessError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Batch(error) => Display::fmt(error, f),
+            Self::RowOutOfBounds(index) => write!(f, "row index {} out of bounds", index.value()),
+            Self::ContextUnavailable => f.write_str("POD5 reader context is unavailable"),
+            Self::ReferenceConstruction => f.write_str("unable to construct a record batch reference"),
+            Self::Read(error) => Display::fmt(error, f),
+        }
+    }
+}
+
+impl Error for TableAccessError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Batch(error) => Some(error),
+            Self::Read(error) => Some(error),
+            Self::RowOutOfBounds(_) | Self::ContextUnavailable | Self::ReferenceConstruction => None,
+        }
+    }
+}
+
+impl From<BatchError> for TableAccessError {
+    fn from(error: BatchError) -> Self {
+        Self::Batch(error)
+    }
+}
+
+impl From<ReadError> for TableAccessError {
+    fn from(error: ReadError) -> Self {
+        Self::Read(error)
+    }
 }
 
 impl Display for TableError {

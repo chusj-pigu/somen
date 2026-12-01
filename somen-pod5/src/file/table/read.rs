@@ -6,9 +6,13 @@ use std::sync::OnceLock;
 use crate::{
     io::{
         reader::{
+            BatchRefOf,
             RefCounted,
             ConcurrencyMode,
+            InitialBatchRef,
             Pod5Context,
+            Pod5ContextHandle,
+            ReferenceModel,
             WeakRefCounted,
         },
         ipc_reader::{
@@ -30,12 +34,12 @@ use crate::{
                 ReadColumns,
             },
         },
-        iter::{ReadIterContract, ReadIter},
+        iter::{ReadTableIterContract, ReadTableIter},
         Record
     },
     file::{
         schema::{ColumnSchema, ReadSchema},
-        table::TableError,
+        table::{TableAccessError, TableError},
         FileRowIndex,
         Pod5,
     }
@@ -48,16 +52,16 @@ use crate::record::ReadRecord;
 /// todo
 pub trait ReadTableContract<M: ConcurrencyMode> {
     /// todo
-    type Iter: ReadIterContract<M>;
+    type Iter: ReadTableIterContract<M>;
 
     /// todo
     type Record: Record<M::InitialReferenceModel<ReadColumns>, BatchColumns = ReadColumns>;
 
     /// todo
-    fn iter(&self) -> Self::Iter;
+    fn iter(&self) -> Result<Self::Iter, TableAccessError>;
 
     /// todo
-    fn record(&self, index: FileRowIndex) -> Self::Record;
+    fn record(&self, index: FileRowIndex) -> Result<Self::Record, TableAccessError>;
 
     /// todo
     fn find_batch(&self, row_index: FileRowIndex) -> BatchResult<M, ReadColumns>;
@@ -130,6 +134,10 @@ impl<M: ConcurrencyMode> ReadTable<M> {
         self.batch_index_lookup.total_rows()
     }
 
+    pub(crate) fn batch_index_lookup(&self) -> M::RefCounted<BatchIndexLookup> {
+        self.batch_index_lookup.clone()
+    }
+
     /// Returns the file-absolute byte range of a batch.
     ///
     /// IPC block offsets are relative to the embedded table, while memory-map
@@ -156,15 +164,34 @@ impl<M: ConcurrencyMode> BatchProvider<M, ReadColumns> for ReadTable<M> {
 }
 
 impl<M: ConcurrencyMode> ReadTableContract<M> for ReadTable<M> {
-    type Iter = ReadIter<M>;
+    type Iter = ReadTableIter<M>;
     type Record = ReadRecord<M::InitialReferenceModel<ReadColumns>>;
 
-    fn iter(&self) -> Self::Iter {
-        todo!()
+    fn iter(&self) -> Result<Self::Iter, TableAccessError> {
+        let context = self.context().ok_or(TableAccessError::ContextUnavailable)?;
+        Ok(ReadTableIter::new(context, self.batch_index_lookup.clone()))
     }
 
-    fn record(&self, index: FileRowIndex) -> Self::Record {
-        todo!()
+    fn record(&self, index: FileRowIndex) -> Result<Self::Record, TableAccessError> {
+        let batch_index = self
+            .batch_index_lookup
+            .search(index)
+            .ok_or(TableAccessError::RowOutOfBounds(index))?;
+        let (batch_start, _) = self
+            .batch_index_lookup
+            .get(batch_index)
+            .ok_or(TableAccessError::RowOutOfBounds(index))?;
+        let row = index
+            .local(batch_start)
+            .ok_or(TableAccessError::RowOutOfBounds(index))?;
+        let batch = <Self as ReadTableContract<M>>::get_batch(self, batch_index)
+            .map_err(TableAccessError::from)?;
+        let shared = <BatchRefOf<M, ReadColumns> as InitialBatchRef<ReadColumns>>::share(Ok(batch));
+        let source = <BatchRefOf<M, ReadColumns> as InitialBatchRef<ReadColumns>>::from_shared(shared)
+            .map_err(|_| TableAccessError::ReferenceConstruction)?;
+        let context = self.context().ok_or(TableAccessError::ContextUnavailable)?;
+        let context = <<M::InitialReferenceModel<ReadColumns> as ReferenceModel>::Pod5ContextHandle as Pod5ContextHandle<M>>::new(context);
+        Ok(ReadRecord::new(source, row, context))
     }
 
     fn find_batch(&self, row_index: FileRowIndex) -> BatchResult<M, ReadColumns> {

@@ -6,8 +6,10 @@ use std::sync::OnceLock;
 use crate::{
     io::{
         reader::{
+            BatchRefOf,
             RefCounted,
             ConcurrencyMode,
+            InitialBatchRef,
             Pod5Context,
             WeakRefCounted,
         },
@@ -30,12 +32,12 @@ use crate::{
                 SignalColumns,
             },
         },
-        iter::{SignalBufferIter, SignalBufferIterContract},
+        iter::{SignalIter, SignalIterContract},
         Record
     },
     file::{
         schema::{ColumnSchema, SignalSchema},
-        table::TableError,
+        table::{TableAccessError, TableError},
         FileRowIndex,
         Pod5,
     }
@@ -43,22 +45,22 @@ use crate::{
 use std::sync::Arc;
 use crate::file::table::BatchProvider;
 use crate::io::mmap::ByteRange;
-use crate::record::internal::contracts::SignalBufferContract;
-use crate::record::SignalBuffer;
+use crate::record::internal::contracts::SignalRecordContract;
+use crate::record::SignalRecord;
 
 /// todo
 pub trait SignalTableContract<M: ConcurrencyMode> {
     /// todo
-    type Iter: SignalBufferIterContract<M>;
+    type Iter: SignalIterContract<M>;
 
     /// todo
-    type Record: SignalBufferContract<M::InitialReferenceModel<SignalColumns>>;
+    type Record: SignalRecordContract<M::InitialReferenceModel<SignalColumns>>;
 
     /// todo
-    fn iter(&self) -> Self::Iter;
+    fn iter(&self) -> Result<Self::Iter, TableAccessError>;
 
     /// todo
-    fn record(&self, index: FileRowIndex) -> Self::Record;
+    fn record(&self, index: FileRowIndex) -> Result<Self::Record, TableAccessError>;
 
     /// todo
     fn find_batch(&self, row_index: FileRowIndex) -> BatchResult<M, SignalColumns>;
@@ -157,15 +159,32 @@ impl<M: ConcurrencyMode> BatchProvider<M, SignalColumns> for SignalTable<M> {
 }
 
 impl<M: ConcurrencyMode> SignalTableContract<M> for SignalTable<M> {
-    type Iter = SignalBufferIter<M>;
-    type Record = SignalBuffer<M::InitialReferenceModel<SignalColumns>>;
+    type Iter = SignalIter<M>;
+    type Record = SignalRecord<M::InitialReferenceModel<SignalColumns>>;
 
-    fn iter(&self) -> Self::Iter {
-        todo!()
+    fn iter(&self) -> Result<Self::Iter, TableAccessError> {
+        let context = self.context().ok_or(TableAccessError::ContextUnavailable)?;
+        Ok(SignalIter::new(context, self.batch_index_lookup.clone()))
     }
 
-    fn record(&self, index: FileRowIndex) -> Self::Record {
-        todo!()
+    fn record(&self, index: FileRowIndex) -> Result<Self::Record, TableAccessError> {
+        let batch_index = self
+            .batch_index_lookup
+            .search(index)
+            .ok_or(TableAccessError::RowOutOfBounds(index))?;
+        let (batch_start, _) = self
+            .batch_index_lookup
+            .get(batch_index)
+            .ok_or(TableAccessError::RowOutOfBounds(index))?;
+        let row = index
+            .local(batch_start)
+            .ok_or(TableAccessError::RowOutOfBounds(index))?;
+        let batch = <Self as SignalTableContract<M>>::get_batch(self, batch_index)
+            .map_err(TableAccessError::from)?;
+        let shared = <BatchRefOf<M, SignalColumns> as InitialBatchRef<SignalColumns>>::share(Ok(batch));
+        let source = <BatchRefOf<M, SignalColumns> as InitialBatchRef<SignalColumns>>::from_shared(shared)
+            .map_err(|_| TableAccessError::ReferenceConstruction)?;
+        Ok(SignalRecord::new(source, row))
     }
 
     fn find_batch(&self, row_index: FileRowIndex) -> BatchResult<M, SignalColumns> {

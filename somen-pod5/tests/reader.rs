@@ -158,3 +158,86 @@ fn every_batch_decodes_with_expected_row_counts() {
         assert!(ReadTableContract::get_batch(read, BatchIndex::new(READ.0 as u32)).is_err());
     }
 }
+
+#[cfg(feature = "backend")]
+#[test]
+fn table_records_iterate_and_preserve_real_fixture_relationships() {
+    use somen_pod5::{
+        file::{
+            backend::Pod5Contract,
+            table::{
+                backend::{ReadTableContract, RunInfoTableContract, SignalTableContract},
+                TableAccessError,
+            },
+            FileRowIndex,
+        },
+        record::{
+            contracts::{ReadRecordContract, RunInfoRecordContract, SignalRecordContract},
+        },
+    };
+
+    macro_rules! assert_tables {
+        ($reader:expr) => {{
+            let pod5 = $reader.pod5();
+            let read_table = pod5.read_table();
+            let run_info_table = pod5.run_info_table();
+            let signal_table = pod5.signal_table();
+
+            let reads: Vec<_> = ReadTableContract::iter(read_table)
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            assert_eq!(reads.len(), READ.1 as usize);
+            assert_eq!(reads[0].read_number().unwrap(), 100);
+            assert_eq!(reads[0].channel().unwrap(), 1);
+            assert_eq!(reads[0].well().unwrap(), 1);
+            assert_eq!(reads[1].signal_row_indexes().unwrap().len(), 2);
+            assert_eq!(reads[5].signal_row_indexes().unwrap().len(), 4);
+
+            let indexed_read = ReadTableContract::record(read_table, FileRowIndex::new(6)).unwrap();
+            assert_eq!(indexed_read.read_number().unwrap(), 106);
+            assert!(matches!(
+                ReadTableContract::record(read_table, FileRowIndex::new(u64::MAX)),
+                Err(TableAccessError::RowOutOfBounds(_))
+            ));
+
+            let signal_rows: Vec<_> = SignalTableContract::iter(signal_table)
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            assert_eq!(signal_rows.len(), SIGNAL.1 as usize);
+            assert_eq!(signal_rows[0].samples().unwrap(), 4);
+            let multi_segment = &reads[5];
+            for &row in multi_segment.signal_row_indexes().unwrap() {
+                let signal =
+                    SignalTableContract::record(signal_table, FileRowIndex::new(row)).unwrap();
+                assert_eq!(signal.read_id().unwrap(), multi_segment.read_id().unwrap());
+            }
+
+            let run_infos: Vec<_> = RunInfoTableContract::iter(run_info_table)
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            assert_eq!(run_infos.len(), RUN_INFO.1 as usize);
+            for run_info in &run_infos {
+                let acquisition_id = run_info.acquisition_id().unwrap().to_owned();
+                let run_reads: Vec<_> =
+                    run_info.reads().unwrap().collect::<Result<_, _>>().unwrap();
+                assert!(!run_reads.is_empty());
+                assert!(run_reads
+                    .iter()
+                    .all(|read| read.run_info().unwrap() == acquisition_id));
+                let mut buffers = run_info.signal_buffers().unwrap();
+                assert!(buffers.next().is_some());
+            }
+        }};
+    }
+
+    for name in FIXTURES {
+        let local = ReaderBuilder::new().open_local(fixture(name)).unwrap();
+        assert_tables!(local);
+
+        let concurrent = ReaderBuilder::new().open_concurrent(fixture(name)).unwrap();
+        assert_tables!(concurrent);
+    }
+}
