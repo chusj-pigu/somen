@@ -32,7 +32,7 @@ use memmap2::{
 use crate::io::reader::{PageOffset, PageSize};
 
 /// todo
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct ByteRange {
     /// The `start` of the `ByteRange`.
     start: usize,
@@ -141,10 +141,10 @@ impl Worker {
         if page_count == 0 {
             return;
         }
-        let (page_offsets, end_offset) = self.page_size.iter_pages(start, page_count);
-        let end_offset = end_offset.as_inner();
-        if end_offset > self.max_offset {
-            panic!("prefault offset {} exceeds maximum memory map offset {}", end_offset, self.max_offset)
+        let (page_offsets, _) = self.page_size.iter_pages(start, page_count);
+        let last_page = start.as_inner() + self.page_size.page_length(page_count - 1);
+        if last_page > self.max_offset {
+            panic!("prefault page {} exceeds maximum memory map offset {}", last_page, self.max_offset)
         }
         for offset in page_offsets {
             // Safety:
@@ -299,20 +299,44 @@ impl Mmap {
     /// Panics if the requested range lies outside the memory map or if the
     /// range calculation overflows.
     pub(crate) fn will_need(&self, byte_range: ByteRange) {
-        let page_size = self.page_size;
-        let start_offset = page_size.align_down(byte_range.start());
-        let page_count = page_size.touched_page_count(byte_range.start(), byte_range.length());
-        let page_length = page_size.page_length(page_count);
-        let end_offset = start_offset.as_inner().checked_add(page_length)
-            .expect(&format!("page range overflowed ({} + {})", start_offset.as_inner(), page_length));
-        if end_offset > self.max_offset {
-            panic!("hint offset {} exceeds maximum memory map offset {}", end_offset, self.max_offset)
-        }
+        let Some((start_offset, page_length, page_count)) = self.clamped_pages(byte_range) else {
+            return;
+        };
         #[cfg(unix)]
         {
-            self.mmap.advise_range(Advice::WillNeed, start_offset.as_inner(), page_length);
+            // Purely advisory: a failure only loses the readahead hint.
+            let _ = self.mmap.advise_range(Advice::WillNeed, start_offset.as_inner(), page_length);
         }
         self.worker_handle.prefault(start_offset, page_count);
+    }
+
+    /// Returns the page-aligned start, byte length, and page count covering
+    /// `byte_range`, clamped to the end of the mapping, or `None` when the
+    /// range is empty.
+    ///
+    /// The final page of a file is usually partial, so the page-rounded end
+    /// is clamped to the mapping length instead of being rejected.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `byte_range` does not lie within the mapping.
+    fn clamped_pages(&self, byte_range: ByteRange) -> Option<(PageOffset, usize, usize)> {
+        let len = self.mmap.len();
+        let end = byte_range.start().checked_add(byte_range.length())
+            .filter(|&end| end <= len)
+            .unwrap_or_else(|| panic!(
+                "hint range ({} + {}) exceeds memory map length {len}",
+                byte_range.start(), byte_range.length(),
+            ));
+        if byte_range.length() == 0 {
+            return None;
+        }
+        let page_size = self.page_size;
+        let start_offset = page_size.align_down(byte_range.start());
+        let end_offset = page_size.align_up(end).as_inner().min(len);
+        let page_length = end_offset - start_offset.as_inner();
+        let page_count = page_size.touched_page_count(start_offset.as_inner(), page_length);
+        Some((start_offset, page_length, page_count))
     }
 
     /// Advises the operating system that this byte range is unlikely to be
@@ -340,8 +364,11 @@ impl Mmap {
         let page_length = page_size.page_length(page_count);
         let end_offset = start_offset.as_inner().checked_add(page_length)
             .expect(&format!("page range overflowed ({} + {})", start_offset.as_inner(), page_length));
-        if end_offset > self.max_offset {
-            panic!("hint offset {} exceeds maximum memory map offset {}", end_offset, self.max_offset)
+        if end_offset > self.mmap.len() {
+            panic!("hint offset {} exceeds memory map length {}", end_offset, self.mmap.len())
+        }
+        if page_length == 0 {
+            return;
         }
         #[cfg(unix)]
         // Safety:
@@ -376,6 +403,12 @@ impl Mmap {
             let ptr= NonNull::new_unchecked(ptr as *mut u8);
             Buffer::from_custom_allocation(ptr, byte_range.length(), source.clone())
         }
+    }
+}
+
+impl std::fmt::Debug for Mmap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Mmap").field("len", &self.mmap.len()).finish_non_exhaustive()
     }
 }
 

@@ -20,7 +20,9 @@ use std::{
         Display,
         Formatter
     },
-    ops::Deref
+    marker::PhantomData,
+    ops::Deref,
+    sync::Arc,
 };
 // third party
 use arrow::array::RecordBatch;
@@ -105,18 +107,20 @@ pub struct BatchCore<M: ConcurrencyMode, C: BatchColumns> {
     /// The information required when dropping a batch
     drop_information: (
         ByteRange,
-        M::RefCounted<Mmap>,
+        Arc<Mmap>,
     ),
+    _mode: PhantomData<M>,
 }
 
 impl<M: ConcurrencyMode, C: BatchColumns> BatchCore<M, C> {
     /// Creates a `BatchCore` from an Arrow [`RecordBatch`].
-    pub(crate) fn new(record: RecordBatch, byte_range: ByteRange, mmap: M::RefCounted<Mmap>) -> BatchResult<M, C> {
+    pub(crate) fn new(record: RecordBatch, byte_range: ByteRange, mmap: Arc<Mmap>) -> BatchResult<M, C> {
         let columns = C::new(&record)?;
         Ok(Self {
             record,
             columns,
             drop_information: (byte_range, mmap),
+            _mode: PhantomData,
         })
     }
 

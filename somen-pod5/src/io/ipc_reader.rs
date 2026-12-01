@@ -139,6 +139,11 @@ impl Metadata {
         })
     }
 
+    /// Returns the file identifier recorded in the table schema.
+    pub fn file_identifier(&self) -> &str {
+        &self.file_identifier
+    }
+
     /// todo
     pub fn check<'a>(&'a self, other: &'a Metadata) -> Result<(), MetadataError<'a>> {
         if other.pod5_version != self.pod5_version {
@@ -155,7 +160,7 @@ impl Metadata {
             })
         } else if other.file_identifier != self.file_identifier {
             Err(MetadataError {
-                specifier: MetadataName::Pod5_version,
+                specifier: MetadataName::File_identifier,
                 expected: &self.file_identifier,
                 found: &other.file_identifier,
             })
@@ -411,6 +416,12 @@ impl IPCReader {
     //cuz I'll forget again, we are exporting the schema to verify it against what it should be
     //and the metadata to validate that all three tables have the same metadata.
     pub(crate) fn new(buffer: Buffer) -> Result<(Self, Arc<Schema>, Metadata), IPCReaderError> {
+        // The Arrow IPC file format starts with ARROW_MAGIC padded to 8 bytes.
+        if buffer.len() < 8 || &buffer[..6] != b"ARROW1" {
+            return Err(IPCReaderError::ParseError(String::from(
+                "missing leading Arrow IPC file magic",
+            )));
+        }
         // read ARROW_MAGIC (6 bytes) and footer length (4 bytes)
         let footer_end = match buffer.len().checked_sub(10) {
             Some(start) => start,

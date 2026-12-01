@@ -13,13 +13,15 @@
 //! provide the unit of access for efficient reading and memory management.
 
 pub mod table;
-mod pod5;
+pub(crate) mod container;
+pub(crate) mod pod5;
 mod run;
 mod row_index;
 pub(crate) mod distribution;
 pub mod schema;
 
 pub use self::{
+    container::ContainerError,
     pod5::*,
     row_index::*,
     run::*

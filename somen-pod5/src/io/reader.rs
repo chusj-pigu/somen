@@ -610,9 +610,18 @@ mod internal {
 
 use std::error::Error;
 use std::fmt;
-use std::fmt::{write, Display, Formatter};
+use std::fmt::{Display, Formatter};
+use std::fs::File;
 use std::mem::MaybeUninit;
-use std::ops::Add;
+use std::path::Path;
+use crate::file::{
+    Pod5,
+    container::{self, ContainerError},
+    pod5::Pod5Contract,
+    table::{ReadTable, RunInfoTable, SignalTable, TableError},
+};
+use crate::io::mmap::Mmap;
+use crate::record::batch::TableName;
 #[cfg(feature = "backend")]
 pub use self::internal::{
     ArcBatchRef,
@@ -967,7 +976,7 @@ impl Error for HintLookaheadError {}
 
 
 /// todo
-#[derive(Copy, Clone)]
+#[derive(Debug, Copy, Clone)]
 pub struct HintLookahead(u32);
 
 impl HintLookahead {
@@ -1002,7 +1011,152 @@ impl HintLookahead {
     }
 }
 
-pub struct ReaderBuilder;
+/// Configures and opens a POD5 file.
+///
+/// ```no_run
+/// use somen_pod5::io::reader::ReaderBuilder;
+///
+/// let reader = ReaderBuilder::new().open_local("reads.pod5")?;
+/// println!("{} reads", reader.read_table().num_rows());
+/// # Ok::<(), somen_pod5::io::reader::OpenError>(())
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct ReaderBuilder {
+    page_size: Option<PageSize>,
+    hint_threshold: HintThreshold,
+    hint_lookahead: HintLookahead,
+}
+
+impl Default for ReaderBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ReaderBuilder {
+    /// Returns a builder with default prefetch settings and the operating
+    /// system's page size.
+    pub fn new() -> Self {
+        Self {
+            page_size: None,
+            hint_threshold: HintThreshold::new(1).expect("1 is a valid threshold"),
+            hint_lookahead: HintLookahead::new(1).expect("1 is a valid lookahead"),
+        }
+    }
+
+    /// Overrides the page size used for memory-map hints.
+    pub fn page_size(mut self, page_size: PageSize) -> Self {
+        self.page_size = Some(page_size);
+        self
+    }
+
+    /// Sets the remaining-use count at which the next batch is prefetched.
+    pub fn hint_threshold(mut self, hint_threshold: HintThreshold) -> Self {
+        self.hint_threshold = hint_threshold;
+        self
+    }
+
+    /// Sets how many batches ahead are prefetched.
+    pub fn hint_lookahead(mut self, hint_lookahead: HintLookahead) -> Self {
+        self.hint_lookahead = hint_lookahead;
+        self
+    }
+
+    /// Opens `path` for single-threaded reading.
+    pub fn open_local(self, path: impl AsRef<Path>) -> Result<Reader<Local>, OpenError> {
+        self.open(path)
+    }
+
+    /// Opens `path` for reading shared across threads.
+    pub fn open_concurrent(self, path: impl AsRef<Path>) -> Result<Reader<Atomic>, OpenError> {
+        self.open(path)
+    }
+
+    fn open<M: ConcurrencyMode>(self, path: impl AsRef<Path>) -> Result<Reader<M>, OpenError> {
+        let page_size = match self.page_size {
+            Some(page_size) => page_size,
+            None => PageSize::initialize().map_err(OpenError::PageSize)?,
+        };
+        let file = File::open(path).map_err(OpenError::Io)?;
+        // Safety: modifying a POD5 file while it is open for reading is
+        // outside this reader's contract, as documented on `Mmap`.
+        let mmap = unsafe { Mmap::new(file, page_size) }.map_err(OpenError::Io)?;
+        let layout = container::parse(&mmap).map_err(OpenError::Container)?;
+
+        let table_error = |table| move |source| OpenError::Table { table, source };
+        let (run_info_table, run_info_metadata) =
+            RunInfoTable::new(mmap.clone(), layout.run_info).map_err(table_error(TableName::RunInfo))?;
+        let (read_table, read_metadata) =
+            ReadTable::new(mmap.clone(), layout.read).map_err(table_error(TableName::Read))?;
+        let (signal_table, signal_metadata) =
+            SignalTable::new(mmap.clone(), layout.signal).map_err(table_error(TableName::Signal))?;
+        for (table, metadata) in [(TableName::Read, &read_metadata), (TableName::Signal, &signal_metadata)] {
+            if let Err(error) = run_info_metadata.check(metadata) {
+                return Err(OpenError::MetadataMismatch { table, detail: error.to_string() });
+            }
+        }
+        if run_info_metadata.file_identifier() != layout.file_identifier {
+            return Err(OpenError::MetadataMismatch {
+                table: TableName::RunInfo,
+                detail: "table file identifier differs from the footer".to_owned(),
+            });
+        }
+
+        let pod5 = Pod5::new(
+            self.hint_threshold,
+            self.hint_lookahead,
+            run_info_table,
+            read_table,
+            signal_table,
+            mmap,
+        );
+        Ok(Reader {
+            pod5,
+            file_identifier: layout.file_identifier,
+            software: layout.software,
+            pod5_version: layout.pod5_version,
+        })
+    }
+}
+
+/// An error encountered while opening a POD5 file.
+#[derive(Debug)]
+pub enum OpenError {
+    /// The file could not be opened or memory-mapped.
+    Io(std::io::Error),
+    /// The operating system page size could not be determined.
+    PageSize(PageSizeError),
+    /// The POD5 container framing or footer is invalid.
+    Container(ContainerError),
+    /// An embedded table is invalid.
+    Table { table: TableName, source: TableError },
+    /// An embedded table's metadata disagrees with the others or the footer.
+    MetadataMismatch { table: TableName, detail: String },
+}
+
+impl Display for OpenError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(f, "I/O error: {error}"),
+            Self::PageSize(error) => write!(f, "page size error: {error}"),
+            Self::Container(error) => write!(f, "invalid POD5 container: {error}"),
+            Self::Table { table, source } => write!(f, "invalid {table} table: {source}"),
+            Self::MetadataMismatch { table, detail } => write!(f, "{table} table metadata mismatch: {detail}"),
+        }
+    }
+}
+
+impl Error for OpenError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::PageSize(error) => Some(error),
+            Self::Container(error) => Some(error),
+            Self::Table { source, .. } => Some(source),
+            Self::MetadataMismatch { .. } => None,
+        }
+    }
+}
 
 #[cfg(test)]
 mod lookahead_tests {
@@ -1028,4 +1182,51 @@ mod lookahead_tests {
     }
 }
 
-pub struct Reader;
+/// An open POD5 file.
+///
+/// `M` selects single-threaded ([`Local`]) or thread-shared ([`Atomic`])
+/// reference counting for the batches handed out by the reader.
+pub struct Reader<M: ConcurrencyMode> {
+    pod5: Pod5<M>,
+    file_identifier: String,
+    software: String,
+    pod5_version: String,
+}
+
+impl<M: ConcurrencyMode> Reader<M> {
+    /// Returns the run-info table.
+    pub fn run_info_table(&self) -> &RunInfoTable<M> {
+        self.pod5.run_info_table()
+    }
+
+    /// Returns the read table.
+    pub fn read_table(&self) -> &ReadTable<M> {
+        self.pod5.read_table()
+    }
+
+    /// Returns the signal table.
+    pub fn signal_table(&self) -> &SignalTable<M> {
+        self.pod5.signal_table()
+    }
+
+    /// Returns the file identifier shared by the footer and every table.
+    pub fn file_identifier(&self) -> &str {
+        &self.file_identifier
+    }
+
+    /// Returns the software that wrote the file.
+    pub fn software(&self) -> &str {
+        &self.software
+    }
+
+    /// Returns the POD5 specification version the file declares.
+    pub fn pod5_version(&self) -> &str {
+        &self.pod5_version
+    }
+
+    #[cfg(feature = "backend")]
+    /// Returns the underlying [`Pod5`] for backend consumers.
+    pub fn pod5(&self) -> &Pod5<M> {
+        &self.pod5
+    }
+}

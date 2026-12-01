@@ -62,6 +62,11 @@ impl BatchIndexLookup {
         Some(Self { row_indexes })
     }
 
+    /// Returns the total number of rows across all batches.
+    pub fn total_rows(&self) -> u64 {
+        self.row_indexes.last().copied().unwrap_or(0)
+    }
+
     /// Returns the `BatchIndex` in which the [`FileRowIndex`] fits,
     /// or None if the `FileRowIndex` doesn't fit in the bounds of any batch.
     pub fn search(&self, index: FileRowIndex) -> Option<BatchIndex> {
