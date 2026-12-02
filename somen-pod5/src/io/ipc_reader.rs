@@ -1,6 +1,5 @@
 // standard
 use std::{
-    collections::HashMap,
     error::Error,
     fmt::{self, Display, Formatter},
     panic::{catch_unwind, AssertUnwindSafe},
@@ -18,7 +17,7 @@ use arrow::ipc::reader::{FileDecoder, read_footer_length};
 use arrow::ipc::{Block, Footer, Message, root_as_footer, root_as_message};
 use flatbuffers::InvalidFlatbuffer;
 // local
-use crate::record::batch::{BatchIndex, BatchIndexLookup, BatchRange};
+use crate::record::batch::{BatchIndex, BatchIndexLookup};
 
 /// todo
 #[derive(Debug)]
@@ -77,7 +76,7 @@ pub struct Metadata {
 impl Metadata {
     /// todo
     pub fn new(footer: &Footer) -> Result<Self, IPCReaderError> {
-        if let None = footer.custom_metadata() {
+        if footer.custom_metadata().is_none() {
             return Err(IPCReaderError::MetaDataError(
                 "No meta data found".to_string(),
             ));
@@ -216,7 +215,7 @@ impl Display for IPCReaderError {
             IPCReaderError::SchemaError(message) => write!(f, "Schema error: {}", message),
             IPCReaderError::Empty => write!(f, "Message header not found"),
             IPCReaderError::MetaDataError(message) => write!(f, "Meta data error: {}", message),
-            IPCReaderError::FlatbufferError(err) => write!(f, "Unknown Flatbuffer error"),
+            IPCReaderError::FlatbufferError(_err) => write!(f, "Unknown Flatbuffer error"),
             IPCReaderError::Unknown(_) => write!(f, "Unexpected arrow error"),
         }
     }
@@ -344,20 +343,20 @@ fn validate_schema(schema: arrow::ipc::Schema<'_>) -> Result<(), IPCReaderError>
                             .type_as_int()
                             .is_some_and(|i| i.bitWidth() == 64 && !i.is_signed()) =>
                     {
-                        ()
+                        
                     }
                     Type::LargeList
                         if child
                             .type_as_int()
                             .is_some_and(|i| i.bitWidth() == 16 && i.is_signed()) =>
                     {
-                        ()
+                        
                     }
                     Type::Map
                         if child.type_type() == Type::Struct_
                             && child.children().is_some_and(|c| c.len() == 2) =>
                     {
-                        ()
+                        
                     }
                     _ => return Err(invalid()),
                 }

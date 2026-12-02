@@ -197,7 +197,7 @@ impl<R: ReferenceModel> SignalBuffer<R> {
                     }
                     Err(e) => task_errors.push(e),
                 },
-                SignalData::Error(e) => task_errors.push(e.clone()),
+                SignalData::Error(e) => task_errors.push(*e),
                 SignalData::Unset => {
                     panic!("cannot convert an Order which is not ready into a SignalBuffer")
                 }

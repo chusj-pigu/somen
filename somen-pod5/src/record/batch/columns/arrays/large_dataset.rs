@@ -10,7 +10,6 @@ use crate::file::{
 use crate::file::schema::SchemaError;
 // local
 use crate::record::batch::columns::arrays::{
-    DownCastFailure,
     SignalBinaryArray,
     SignalListArray,
 };
@@ -42,7 +41,7 @@ impl TryFromArrayRef for LargeDataSet {
 
 impl Indexable for LargeDataSet {
     type Value<'a> = LargeData<'a> where Self: 'a;
-    fn index(&self, index: BatchRowIndex) -> Result<Option<LargeData>, IndexOutOfBounds> {
+    fn index(&self, index: BatchRowIndex) -> Result<Option<LargeData<'_>>, IndexOutOfBounds> {
         match self {
             LargeDataSet::VBZ(array) => {
                 match array.index(index) {

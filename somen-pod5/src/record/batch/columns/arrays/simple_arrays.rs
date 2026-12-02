@@ -1,14 +1,11 @@
 // standard
 
 // third party
-use arrow::{
-    array::{
+use arrow::array::{
         self,
         Array,
         ArrayRef,
-    },
-    datatypes::DataType,
-};
+    };
 // local
 use crate::file::{
     BatchRowIndex,
@@ -16,7 +13,7 @@ use crate::file::{
 };
 use crate::file::schema::SchemaError;
 // local
-use crate::record::batch::columns::arrays::{DownCastFailure, FieldType};
+use crate::record::batch::columns::arrays::FieldType;
 use crate::record::batch::internal::arrays::{Indexable, TryFromArrayRef};
 
 macro_rules! simple_array {

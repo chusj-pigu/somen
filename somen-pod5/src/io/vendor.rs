@@ -293,7 +293,7 @@ mod tests {
     fn trailing_garbage_is_rejected() {
         let mut data = encode(&[1, 2, 3]);
         data.extend([1, 2, 3]);
-        assert_eq!(zstd::bulk::decompress(&data, 64).is_err(), true);
+        assert!(zstd::bulk::decompress(&data, 64).is_err());
         assert_eq!(decode_with_count(&data, 3), Err(VendorError::TrailingData));
     }
 

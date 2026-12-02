@@ -23,7 +23,7 @@ use crate::file::{
 };
 use crate::file::schema::SchemaError;
 // local
-use crate::record::batch::columns::arrays::{DownCastFailure, FieldType};
+use crate::record::batch::columns::arrays::FieldType;
 use crate::record::batch::internal::arrays::{Indexable, TryFromArrayRef};
 
 /// A type-erased wrapper around [`DictionaryArray`] that unifies its index types.

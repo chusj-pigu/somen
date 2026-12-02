@@ -130,7 +130,7 @@ impl Error for SignalError {
 /// Defines the operations of a `SignalRecord`.
 pub trait SignalRecordContract<R: ReferenceModel>: Record<R> {
     /// The unique alphanumeric string identifying the specific read event.
-    fn read_id(&self) -> Result<Uuid, SignalError>;
+    fn read_id(&self) -> Result<Uuid<'_>, SignalError>;
 
     /// The row indexes to the associated signal records.
     fn signal(&self) -> Result<&[i16], SignalError>;
@@ -188,7 +188,7 @@ impl<R: ReferenceModel> SignalRecord<R> {
         }
     }
 
-    pub(crate) fn raw_signal(&self) -> Result<LargeData, SignalError> {
+    pub(crate) fn raw_signal(&self) -> Result<LargeData<'_>, SignalError> {
         self.unpack_strict(
             self.source.signal_column(),
             SignalColumnError::Signal,
@@ -240,7 +240,7 @@ impl<R: ReferenceModel> Record<R> for SignalRecord<R> {
 }
 
 impl<R: ReferenceModel> SignalRecordContract<R> for SignalRecord<R> {
-    fn read_id(&self) -> Result<Uuid, SignalError> {
+    fn read_id(&self) -> Result<Uuid<'_>, SignalError> {
         self.unpack_strict(
             self.source.read_id_column(),
             SignalColumnError::ReadId,

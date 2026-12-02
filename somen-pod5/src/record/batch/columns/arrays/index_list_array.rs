@@ -41,11 +41,10 @@ impl IndexListArray {
     /// Verifies if the [`data_type`](DataType) corresponds to a `IndexListArray`,
     /// returning [`DownCastFailure`] otherwise.
     fn is_valid_index_list_array(data_type: &DataType) -> Result<(), DownCastFailure> {
-        if let DataType::List(field_ref) = data_type {
-            if *field_ref.data_type() == DataType::UInt64 {
+        if let DataType::List(field_ref) = data_type
+            && *field_ref.data_type() == DataType::UInt64 {
                 return Ok(());
             }
-        }
 
         let expected = DataType::List(FieldRef::new(Field::new(
             "item",
@@ -109,7 +108,7 @@ impl TryFromArrayRef for IndexListArray {
         FieldType::List.validate(array_ref.data_type())?;
         let array: ListArray = array_ref.to_data().into();
         let data = array.values().to_data().clone();
-        Ok(Self::from_raw_parts(array, PrimitiveArray::from(data).into()))
+        Ok(Self::from_raw_parts(array, PrimitiveArray::from(data)))
     }
 }
 

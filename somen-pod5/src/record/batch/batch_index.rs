@@ -128,14 +128,13 @@ impl<M: ConcurrencyMode> BatchIndexCache<M> {
             }
             if let Some(next) = batch.value().checked_add(1) {
                 let batch = BatchIndex::new(next);
-                if let Some((start, length)) = self.source.get(batch) {
-                    if index.value().checked_sub(start.value()).is_some_and(|local| local < length.value()) {
+                if let Some((start, length)) = self.source.get(batch)
+                    && index.value().checked_sub(start.value()).is_some_and(|local| local < length.value()) {
                         self.batch = Some(batch);
                         self.start = Some(start);
                         self.length = Some(length);
                         return Some(batch);
                     }
-                }
             }
         }
         let batch = self.source.search(index)?;

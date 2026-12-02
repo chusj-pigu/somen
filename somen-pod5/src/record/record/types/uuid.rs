@@ -34,7 +34,7 @@ impl<'a> Uuid<'a> {
     #[inline]
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
+        self.0
     }
 
     /// Returns a copy of the underlying UUID bytes.

@@ -89,7 +89,7 @@ mod sealed {
 
 
 /// The result of initializing a [`Batch`](crate::record::batch).
-pub type BatchResult<M: ConcurrencyMode, C: BatchColumns> = Result<BatchCore<M,C>, BatchError>;
+pub type BatchResult<M, C> = Result<BatchCore<M,C>, BatchError>;
 
 /// The shared implementation underlying all [`Batch`](crate::record::batch) types.
 ///

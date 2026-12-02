@@ -6,10 +6,7 @@
 
 mod internal {
     // standard
-    use std::{fmt, ops::Deref, rc::Rc, sync::Arc, error::Error, fmt::{
-        Display,
-        Formatter,
-    }, rc, sync};
+    use std::{ops::Deref, rc::Rc, sync::Arc, rc, sync};
     //third party
     use arc_swap::Guard;
     // local
@@ -17,7 +14,6 @@ mod internal {
         file::distribution::{
             ArcBatchRefTracker,
             BatchRefTracker,
-            Capacity,
             BatchRegistry,
             RcBatchRefTracker,
         },
@@ -652,7 +648,6 @@ use std::error::Error;
 use std::fmt;
 use std::fmt::{Display, Formatter};
 use std::fs::File;
-use std::mem::MaybeUninit;
 use std::path::Path;
 use crate::file::{
     Pod5,
@@ -803,9 +798,9 @@ impl PageSize {
         let start = start.as_inner();
         let page_size = self.0;
         let offset = page_count.checked_mul(page_size)
-            .expect(&format!("page offset overflowed ({} * {})", page_count, page_size));
+            .unwrap_or_else(|| panic!("page offset overflowed ({} * {})", page_count, page_size));
         let end = start.checked_add(offset)
-            .expect(&format!("page range overflowed ({} + {})", start, offset));
+            .unwrap_or_else(|| panic!("page range overflowed ({} + {})", start, offset));
         let iter = (0..page_count).map(move |page_count| {
             let offset = start + page_count * page_size;
             PageOffset::new(offset)
@@ -826,7 +821,7 @@ impl PageSize {
             return 0;
         }
         let raw_end = start.checked_add(length)
-            .expect(&format!("page range overflowed ({} + {})", start, length));
+            .unwrap_or_else(|| panic!("page range overflowed ({} + {})", start, length));
         let start = self.align_down(start);
         let end = self.align_up(raw_end);
         let span = end.as_inner() - start.as_inner();
@@ -842,7 +837,7 @@ impl PageSize {
             return 0;
         }
         let raw_end = byte_range.start().checked_add(byte_range.length())
-            .expect(&format!("page range overflowed ({} + {})", byte_range.start(), byte_range.length()));
+            .unwrap_or_else(|| panic!("page range overflowed ({} + {})", byte_range.start(), byte_range.length()));
         let start = self.align_down(byte_range.start());
         let end = self.align_down(raw_end);
         let span = end.as_inner() - start.as_inner();
@@ -851,7 +846,7 @@ impl PageSize {
 
     /// Returns whether `offset` lies on a page boundary.
     pub fn is_aligned(&self, offset: usize) -> bool {
-        offset % self.0 == 0
+        offset.is_multiple_of(self.0)
     }
 }
 
@@ -1212,6 +1207,56 @@ impl Error for OpenError {
     }
 }
 
+/// An open POD5 file.
+///
+/// `M` selects single-threaded ([`Local`]) or thread-shared ([`Atomic`])
+/// reference counting for the batches handed out by the reader.
+pub struct Reader<M: ConcurrencyMode> {
+    pod5: M::RefCounted<Pod5<M>>,
+    context: M::RefCounted<Pod5Context<M>>,
+    file_identifier: String,
+    software: String,
+    pod5_version: String,
+}
+
+impl<M: ConcurrencyMode> Reader<M> {
+    /// Returns the run-info table.
+    pub fn run_info_table(&self) -> &RunInfoTable<M> {
+        self.pod5.run_info_table()
+    }
+
+    /// Returns the read table.
+    pub fn read_table(&self) -> &ReadTable<M> {
+        self.pod5.read_table()
+    }
+
+    /// Returns the signal table.
+    pub fn signal_table(&self) -> &SignalTable<M> {
+        self.pod5.signal_table()
+    }
+
+    /// Returns the file identifier shared by the footer and every table.
+    pub fn file_identifier(&self) -> &str {
+        &self.file_identifier
+    }
+
+    /// Returns the software that wrote the file.
+    pub fn software(&self) -> &str {
+        &self.software
+    }
+
+    /// Returns the POD5 specification version the file declares.
+    pub fn pod5_version(&self) -> &str {
+        &self.pod5_version
+    }
+
+    #[cfg(feature = "backend")]
+    /// Returns the underlying [`Pod5`] for backend consumers.
+    pub fn pod5(&self) -> &Pod5<M> {
+        &self.pod5
+    }
+}
+
 #[cfg(test)]
 mod lookahead_tests {
     use super::*;
@@ -1287,55 +1332,5 @@ mod lookahead_tests {
         };
 
         assert!(weak_context.upgrade().is_none());
-    }
-}
-
-/// An open POD5 file.
-///
-/// `M` selects single-threaded ([`Local`]) or thread-shared ([`Atomic`])
-/// reference counting for the batches handed out by the reader.
-pub struct Reader<M: ConcurrencyMode> {
-    pod5: M::RefCounted<Pod5<M>>,
-    context: M::RefCounted<Pod5Context<M>>,
-    file_identifier: String,
-    software: String,
-    pod5_version: String,
-}
-
-impl<M: ConcurrencyMode> Reader<M> {
-    /// Returns the run-info table.
-    pub fn run_info_table(&self) -> &RunInfoTable<M> {
-        self.pod5.run_info_table()
-    }
-
-    /// Returns the read table.
-    pub fn read_table(&self) -> &ReadTable<M> {
-        self.pod5.read_table()
-    }
-
-    /// Returns the signal table.
-    pub fn signal_table(&self) -> &SignalTable<M> {
-        self.pod5.signal_table()
-    }
-
-    /// Returns the file identifier shared by the footer and every table.
-    pub fn file_identifier(&self) -> &str {
-        &self.file_identifier
-    }
-
-    /// Returns the software that wrote the file.
-    pub fn software(&self) -> &str {
-        &self.software
-    }
-
-    /// Returns the POD5 specification version the file declares.
-    pub fn pod5_version(&self) -> &str {
-        &self.pod5_version
-    }
-
-    #[cfg(feature = "backend")]
-    /// Returns the underlying [`Pod5`] for backend consumers.
-    pub fn pod5(&self) -> &Pod5<M> {
-        &self.pod5
     }
 }

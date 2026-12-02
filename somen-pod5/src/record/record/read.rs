@@ -17,9 +17,6 @@ use crate::{
         BatchRef,
         ReferenceModel,
         Pod5ContextHandle,
-        ArcBatchRef,
-        GuardBatchRef,
-        RcBatchRef,
     },
     file::{
         BatchRowIndex,
@@ -43,7 +40,7 @@ use crate::{
         internal::contracts::SignalBufferContract
     },
 };
-use crate::io::decoder::{DecoderError, SignalDecoder};
+use crate::io::decoder::DecoderError;
 use crate::io::reader::Pod5Context;
 use crate::record::batch::internal::SignalColumns;
 use crate::io::reader::ConcurrencyMode;
@@ -168,7 +165,7 @@ pub trait ReadRecordContract<R: ReferenceModel>: Record<R> {
     fn signals(&self) -> Result<Self::SignalBuffer, Self::ReadError>;
 
     /// The unique alphanumeric string identifying the specific read event.
-    fn read_id(&self) -> Result<Uuid, Self::ReadError>;
+    fn read_id(&self) -> Result<Uuid<'_>, Self::ReadError>;
 
     /// The row indexes to the associated signal records.
     fn signal_row_indexes(&self) -> Result<&[u64], Self::ReadError>;
@@ -299,7 +296,7 @@ impl<R: ReferenceModel> ReadRecordContract<R> for ReadRecord<R> {
         decoder.signal_decoder().get_buffer(uuid).map_err(ReadError::DecoderError)
     }
 
-    fn read_id(&self) -> Result<Uuid, ReadError> {
+    fn read_id(&self) -> Result<Uuid<'_>, ReadError> {
         self.unpack_strict(
             self.source.read_id_column(),
             ReadColumnError::ReadId,

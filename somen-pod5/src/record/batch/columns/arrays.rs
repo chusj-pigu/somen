@@ -122,11 +122,10 @@ impl FieldType {
     }
 
     fn list(actual: &DataType) -> Result<(), SchemaError> {
-        if let DataType::List(field_ref) = &actual {
-            if *field_ref.data_type() == DataType::UInt64 {
+        if let DataType::List(field_ref) = &actual
+            && *field_ref.data_type() == DataType::UInt64 {
                 return Ok(());
             }
-        }
 
         let expected = DataType::List(FieldRef::new(Field::new(
             "item",
@@ -141,11 +140,10 @@ impl FieldType {
     }
 
     fn large_list(actual: &DataType) -> Result<(), SchemaError> {
-        if let DataType::LargeList(field_ref) = &actual {
-            if *field_ref.data_type() == DataType::Int16 {
+        if let DataType::LargeList(field_ref) = &actual
+            && *field_ref.data_type() == DataType::Int16 {
                 return Ok(());
             }
-        }
 
         let expected = DataType::List(FieldRef::new(Field::new(
             "item",
@@ -160,15 +158,13 @@ impl FieldType {
     }
 
     fn map(actual: &DataType) -> Result<(), SchemaError> {
-        if let DataType::Map(field_ref, _) = &actual {
-            if let DataType::Struct(fields) = field_ref.data_type() {
-                if fields.len() == 2
+        if let DataType::Map(field_ref, _) = &actual
+            && let DataType::Struct(fields) = field_ref.data_type()
+                && fields.len() == 2
                     && *fields[0].data_type() == DataType::Utf8
                     && *fields[1].data_type() == DataType::Utf8 {
                     return Ok(());
                 }
-            }
-        }
 
         let expected = DataType::Map(
             FieldRef::new(Field::new(

@@ -41,7 +41,6 @@ use crate::{
         types::FlatMap,
     },
 };
-use crate::io::reader::ConcurrencyMode;
 
 /// Error raised when a mandatory column in a `RunInfoBatch` contains an invalid null value.
 ///
@@ -183,7 +182,7 @@ pub trait RunInfoRecordContract<R: ReferenceModel>: Record<R> {
     fn adc_min(&self) -> Result<i16, Self::RunInfoError>;
     
     /// Returns the stored down-casted run context tags.
-    fn context_tags(&self) -> Result<Option<FlatMap>, Self::RunInfoError>;
+    fn context_tags(&self) -> Result<Option<FlatMap<'_>>, Self::RunInfoError>;
 
     /// Returns the stored down-casted experiment name.
     fn experiment_name(&self) -> Result<Option<&str>, Self::RunInfoError>;
@@ -236,7 +235,7 @@ pub trait RunInfoRecordContract<R: ReferenceModel>: Record<R> {
     fn system_type(&self) -> Result<&str, Self::RunInfoError>;
 
     /// Returns the stored down-casted run tracking information.
-    fn tracking_id(&self) -> Result<Option<FlatMap>, Self::RunInfoError>;
+    fn tracking_id(&self) -> Result<Option<FlatMap<'_>>, Self::RunInfoError>;
 }
 
 /// A zero-copy view over a run info record within a POD5 file.
@@ -339,7 +338,7 @@ impl<R: ReferenceModel> RunInfoRecordContract<R> for RunInfoRecord<R> {
         )
     }
 
-    fn context_tags(&self) -> Result<Option<FlatMap>, RunInfoError> {
+    fn context_tags(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {
         self.unpack(self.source.context_tags_column())
     }
 
@@ -423,7 +422,7 @@ impl<R: ReferenceModel> RunInfoRecordContract<R> for RunInfoRecord<R> {
         )
     }
 
-    fn tracking_id(&self) -> Result<Option<FlatMap>, RunInfoError> {
+    fn tracking_id(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {
         self.unpack(self.source.tracking_id_column())
     }
 }

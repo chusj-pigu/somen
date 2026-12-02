@@ -41,7 +41,6 @@ use crate::{
         schema::{ColumnSchema, RunInfoSchema},
         table::{TableAccessError, TableError},
         FileRowIndex,
-        Pod5,
     }
 };
 use std::sync::Arc;
@@ -147,10 +146,7 @@ impl<M: ConcurrencyMode> RunInfoTable<M> {
 impl<M: ConcurrencyMode> BatchProvider<M, RunInfoColumns> for RunInfoTable<M> {
     fn num_batches(&self) -> usize { self.ipc_reader.num_batches() }
     fn get_batch(&self, batch_index: BatchIndex) -> BatchResult<M, RunInfoColumns> {
-        let batch = match self.ipc_reader.get_batch(batch_index) {
-            Ok(batch) => batch,
-            Err(e) => return Err(e.into()),
-        };
+        let batch = self.ipc_reader.get_batch(batch_index)?;
         BatchCore::new(batch, self.file_batch_range(batch_index), self.mmap.clone())
     }
 

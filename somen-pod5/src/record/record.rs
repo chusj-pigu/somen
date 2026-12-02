@@ -1,18 +1,9 @@
 // standard
-use std::{
-    error::Error,
-    fmt::{
-        self,
-        Display,
-        Formatter,
-    },
-};
 // third party
 
 // local
 use crate::{
     io::reader::ReferenceModel,
-    file::IndexOutOfBounds,
     record::batch::internal::BatchColumns,
 };
 

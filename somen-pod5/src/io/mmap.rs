@@ -5,15 +5,11 @@ use std::{
     io::Error,
     panic::RefUnwindSafe,
     ptr::NonNull,
-    ops::{
-        Deref,
-        ControlFlow,
-    },
+    ops::Deref,
     sync::mpsc::{
         self,
         Sender,
         Receiver,
-        RecvError,
     },
     thread::{
         spawn,
@@ -193,7 +189,7 @@ impl WorkerHandle {
     /// If the `sender` of the channel is missing or
     /// if the WorkerHandle's thread exited
     fn prefault(&self, start: PageOffset, page_count: usize) {
-        if let Err(_) = self.sender.send(HintingOrder::Prefault{start, page_count}) {
+        if self.sender.send(HintingOrder::Prefault{start, page_count}).is_err() {
             panic!("internal invariant violated: worker thread terminated unexpectedly");
         }
     }
@@ -363,7 +359,7 @@ impl Mmap {
         let page_count = page_size.reclaimable_pages_count(byte_range);
         let page_length = page_size.page_length(page_count);
         let end_offset = start_offset.as_inner().checked_add(page_length)
-            .expect(&format!("page range overflowed ({} + {})", start_offset.as_inner(), page_length));
+            .unwrap_or_else(|| panic!("page range overflowed ({} + {})", start_offset.as_inner(), page_length));
         if end_offset > self.mmap.len() {
             panic!("hint offset {} exceeds memory map length {}", end_offset, self.mmap.len())
         }

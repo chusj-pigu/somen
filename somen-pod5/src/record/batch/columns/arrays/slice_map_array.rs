@@ -1,20 +1,12 @@
 // standard
 
 // third party
-use arrow::{
-    array::{
+use arrow::array::{
         Array,
         ArrayRef,
         MapArray,
         StringArray,
-    },
-    datatypes::{
-        DataType,
-        Field,
-        FieldRef,
-        Fields,
-    },
-};
+    };
 // local
 use crate::file::{
     BatchRowIndex,
@@ -22,7 +14,7 @@ use crate::file::{
 };
 use crate::file::schema::SchemaError;
 // local
-use crate::record::batch::columns::arrays::{DownCastFailure, FieldType, TryFromArrayRef};
+use crate::record::batch::columns::arrays::{FieldType, TryFromArrayRef};
 use crate::record::batch::internal::arrays::Indexable;
 // local
 use crate::record::record::types::FlatMap;
@@ -67,7 +59,7 @@ impl SliceMapArray {
     ///
     /// Returns an error if the row index is out of bounds.
     #[inline]
-    pub fn index2(&self, index: BatchRowIndex) -> Result<Option<FlatMap>, IndexOutOfBounds> {
+    pub fn index2(&self, index: BatchRowIndex) -> Result<Option<FlatMap<'_>>, IndexOutOfBounds> {
         let array = &self.wrapped_array;
         let index: usize = index.into();
 
@@ -103,7 +95,7 @@ impl TryFromArrayRef for SliceMapArray {
 impl Indexable for SliceMapArray {
     type Value<'a> = FlatMap<'a>;
 
-    fn index(&self, index: BatchRowIndex) -> Result<Option<FlatMap>, IndexOutOfBounds> {
+    fn index(&self, index: BatchRowIndex) -> Result<Option<FlatMap<'_>>, IndexOutOfBounds> {
         let array = &self.wrapped_array;
         let index: usize = index.into();
 

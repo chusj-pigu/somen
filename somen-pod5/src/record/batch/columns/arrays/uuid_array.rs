@@ -4,14 +4,11 @@ use std::{
     fmt,
 };
 // third party
-use arrow::{
-    array::{
+use arrow::array::{
         Array,
         ArrayRef,
         FixedSizeBinaryArray,
-    },
-    datatypes::DataType
-};
+    };
 // local
 use crate::file::{
     BatchRowIndex,
@@ -19,7 +16,7 @@ use crate::file::{
 };
 use crate::file::schema::SchemaError;
 // local
-use crate::record::batch::columns::arrays::{DownCastFailure, FieldType};
+use crate::record::batch::columns::arrays::FieldType;
 use crate::record::batch::internal::arrays::{Indexable, TryFromArrayRef};
 // local
 use crate::record::record::types::Uuid;
@@ -100,7 +97,7 @@ impl UuidArray {
     /// Returns an error if the row index is out of bounds or if a non-null
     /// value does not contain exactly 16 bytes.
     #[inline]
-    pub fn index2(&self, index: BatchRowIndex) -> Result<Option<Uuid>, UuidArrayError> {
+    pub fn index2(&self, index: BatchRowIndex) -> Result<Option<Uuid<'_>>, UuidArrayError> {
         let array = &self.0;
         let index: usize = index.into();
 
@@ -136,7 +133,7 @@ impl Indexable for UuidArray {
 
     fn index(&self, index: BatchRowIndex) 
         -> Result<Option<
-            Result<Uuid, InvalidUUIDLength>
+            Result<Uuid<'_>, InvalidUUIDLength>
         >, IndexOutOfBounds> {
         let array = &self.0;
         let index: usize = index.into();

@@ -17,12 +17,9 @@ use crate::{
     file::schema::SchemaError,
     io::{
         ipc_reader::IPCReaderError,
-        reader::{ConcurrencyMode, RefCounted}
+        reader::ConcurrencyMode
     },
-    record::{
-        batch::internal::BatchColumns,
-        Record
-    }
+    record::batch::internal::BatchColumns
 };
 use crate::io::mmap::ByteRange;
 use crate::{
