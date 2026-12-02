@@ -249,6 +249,11 @@ impl<R: ReferenceModel> ReadRecord<R> {
         }
     }
 
+    /// Returns the reader context shared by this record.
+    pub(crate) fn pod5_context(&self) -> &Pod5Context<R::ConcurrencyMode> {
+        self.pod5_context_handle.deref()
+    }
+
     fn unpack_strict<'a, T, I: Indexable<Value<'a> = T>>(
         &'a self,
         indexable: &'a I,

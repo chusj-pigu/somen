@@ -165,3 +165,46 @@ fn read_ids_parse_and_display_round_trip() {
         assert!(bad.parse::<ReadId>().is_err(), "{bad}");
     }
 }
+
+#[test]
+fn read_signal_joins_chunks_and_matches_uncompressed() -> Result<(), Box<dyn std::error::Error>> {
+    fn signals(name: &str) -> Result<Vec<Vec<i16>>, Box<dyn std::error::Error>> {
+        let reader = Builder::default().build_from_path(fixture(name))?;
+        let mut buf = Vec::new();
+        let mut out = Vec::new();
+        for result in reader.reads() {
+            let record = result?;
+            let n = record.read_signal(&mut buf)?;
+            assert_eq!(n as u64, record.num_samples()?);
+            out.push(buf.clone());
+        }
+        Ok(out)
+    }
+
+    let compressed = signals("real-vbz.pod5")?;
+    assert_eq!(compressed.len(), 7);
+    assert_eq!(compressed, signals("real-uncompressed.pod5")?);
+
+    // Joining every read's chunks gives the signal table in row order.
+    let reader = Builder::default().build_from_path(fixture("real-vbz.pod5"))?;
+    let mut table = Vec::new();
+    for result in reader.signal_rows() {
+        table.extend_from_slice(result?.signal()?);
+    }
+    assert_eq!(compressed.concat(), table);
+    Ok(())
+}
+
+#[test]
+fn read_signal_pa_applies_calibration() -> Result<(), Box<dyn std::error::Error>> {
+    let reader = Builder::default().build_from_path(fixture("real-vbz.pod5"))?;
+    let record = reader.reads().next().unwrap()?;
+    let (mut raw, mut pa) = (Vec::new(), Vec::new());
+    record.read_signal_pa(&mut raw, &mut pa)?;
+    let (offset, scale) = (record.calibration_offset()?, record.calibration_scale()?);
+    assert_eq!(raw.len(), pa.len());
+    for (adc, value) in raw.iter().zip(&pa) {
+        assert_eq!(*value, (f32::from(*adc) + offset) * scale);
+    }
+    Ok(())
+}

@@ -118,6 +118,11 @@ impl<M: ConcurrencyMode> BatchRegistry<M> {
         self.get_batch(index, self.pod5.signal_table())
     }
 
+    /// Returns the signal table's batch boundaries.
+    pub(crate) fn signal_lookup(&self) -> M::RefCounted<crate::record::batch::BatchIndexLookup> {
+        self.pod5.signal_table().batch_index_lookup()
+    }
+
     /// Loads a signal batch while preserving an owned [`BatchError`](crate::record::batch::BatchError).
     pub(crate) fn load_signal_batch(&self, index: BatchIndex) -> BatchResult<M, SignalColumns> {
         <SignalTable<M> as SignalTableContract<M>>::get_batch(self.pod5.signal_table(), index)
