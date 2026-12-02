@@ -21,9 +21,11 @@ pub type Records<M = Local> = crate::record::iter::ReadTableIter<M>;
 pub use crate::record::{ReadColumnError as ColumnError, ReadError as Error};
 
 mod index;
+mod record_buf;
 mod signal;
 
 pub use self::{
     index::{Index, ParseReadIdError, Query, ReadId},
+    record_buf::RecordBuf,
     signal::ReadSignalError,
 };

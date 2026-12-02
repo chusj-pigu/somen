@@ -208,3 +208,24 @@ fn read_signal_pa_applies_calibration() -> Result<(), Box<dyn std::error::Error>
     }
     Ok(())
 }
+
+#[test]
+fn read_record_buf_copies_metadata_and_is_editable() -> Result<(), Box<dyn std::error::Error>> {
+    let reader = Builder::default().build_from_path(fixture("real-vbz.pod5"))?;
+    let mut header = reader.header().clone();
+    for result in reader.reads() {
+        let record = result?;
+        let mut buf = pod5::read::RecordBuf::try_from(&record)?;
+        assert_eq!(buf.read_id.to_string(), record.read_id()?.to_string());
+        assert_eq!(buf.channel, record.channel()?);
+        assert_eq!(buf.end_reason.as_deref(), record.end_reason()?);
+        assert!(header.run_info(&buf.run_info).is_some());
+
+        buf.end_reason = Some("signal_positive".to_owned());
+        buf.channel += 1;
+        assert_ne!(buf, pod5::read::RecordBuf::try_from(&record)?);
+    }
+    header.run_infos_mut()[0].sample_id = Some("renamed".to_owned());
+    assert_ne!(&header, reader.header());
+    Ok(())
+}
