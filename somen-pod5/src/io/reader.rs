@@ -680,6 +680,7 @@ use crate::file::{
     pod5::Pod5Contract,
     table::{ReadTable, RunInfoTable, SignalTable, TableError},
 };
+use crate::header::Header;
 use crate::io::decoder::SignalDecoder;
 use crate::io::mmap::Mmap;
 use crate::record::batch::TableName;
@@ -1188,12 +1189,24 @@ impl<M: ConcurrencyMode> Builder<M> {
         pod5.read_table().set_context(weak_context.clone());
         pod5.signal_table().set_context(weak_context);
 
+        let run_infos =
+            RunInfoTableIter::<M>::new(context.clone(), pod5.run_info_table().batch_index_lookup())
+                .map(|result| {
+                    let record = result.map_err(OpenError::RunInfoAccess)?;
+                    crate::run_info::RecordBuf::try_from(&record).map_err(OpenError::RunInfo)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+        let header = Header::new(
+            layout.file_identifier,
+            layout.software,
+            layout.pod5_version,
+            run_infos,
+        );
+
         Ok(Reader {
             pod5,
             context,
-            file_identifier: layout.file_identifier,
-            software: layout.software,
-            pod5_version: layout.pod5_version,
+            header,
         })
     }
 }
@@ -1214,6 +1227,10 @@ pub enum OpenError {
     },
     /// An embedded table's metadata disagrees with the others or the footer.
     MetadataMismatch { table: TableName, detail: String },
+    /// The run-info table could not be read into the header.
+    RunInfoAccess(crate::file::table::TableAccessError),
+    /// A run-info record could not be decoded into the header.
+    RunInfo(crate::record::RunInfoError),
 }
 
 impl Display for OpenError {
@@ -1224,6 +1241,8 @@ impl Display for OpenError {
             Self::PageSize(_) => f.write_str("page size error"),
             Self::Container(_) => f.write_str("invalid POD5 container"),
             Self::Table { table, .. } => write!(f, "invalid {table} table"),
+            Self::RunInfoAccess(_) => f.write_str("cannot read run-info table"),
+            Self::RunInfo(_) => f.write_str("invalid run-info record"),
             Self::MetadataMismatch { table, detail } => {
                 write!(f, "{table} table metadata mismatch: {detail}")
             }
@@ -1249,6 +1268,8 @@ impl Error for OpenError {
             Self::PageSize(error) => Some(error),
             Self::Container(error) => Some(error),
             Self::Table { source, .. } => Some(source),
+            Self::RunInfoAccess(error) => Some(error),
+            Self::RunInfo(error) => Some(error),
             Self::MetadataMismatch { .. } => None,
         }
     }
@@ -1261,9 +1282,7 @@ impl Error for OpenError {
 pub struct Reader<M: ConcurrencyMode = Local> {
     pod5: M::RefCounted<Pod5<M>>,
     context: M::RefCounted<Pod5Context<M>>,
-    file_identifier: String,
-    software: String,
-    pod5_version: String,
+    header: Header,
 }
 
 impl<M: ConcurrencyMode> Reader<M> {
@@ -1308,19 +1327,27 @@ impl<M: ConcurrencyMode> Reader<M> {
         )
     }
 
+    /// Returns the header: footer metadata and run-info records.
+    ///
+    /// Unlike noodles, there is no `read_header` step. The footer must be
+    /// parsed to find anything else, so it is loaded when the file opens.
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+
     /// Returns the file identifier shared by the footer and every table.
     pub fn file_identifier(&self) -> &str {
-        &self.file_identifier
+        self.header.file_identifier()
     }
 
     /// Returns the software that wrote the file.
     pub fn software(&self) -> &str {
-        &self.software
+        self.header.software()
     }
 
     /// Returns the POD5 specification version the file declares.
     pub fn pod5_version(&self) -> &str {
-        &self.pod5_version
+        self.header.pod5_version()
     }
 
     #[cfg(feature = "backend")]

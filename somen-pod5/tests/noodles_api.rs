@@ -85,3 +85,33 @@ fn io_result_functions_can_use_question_mark() -> std::io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn header_holds_footer_metadata_and_owned_run_info() -> Result<(), Box<dyn std::error::Error>> {
+    let reader = Builder::default().build_from_path(fixture("real-vbz.pod5"))?;
+    let header: &pod5::Header = reader.header();
+    assert_eq!(header.pod5_version(), "0.3.36");
+    assert_eq!(header.file_identifier().len(), 36);
+
+    let run_infos = header.run_infos();
+    assert_eq!(run_infos.len(), 2);
+    assert_eq!(run_infos[0].acquisition_id, "fixture-acquisition-0");
+    assert_eq!(run_infos[0].sample_rate, 4000);
+    assert_eq!(run_infos[1].sample_rate, 5000);
+
+    // Every read resolves its run info through the header, like SAM read groups.
+    for result in reader.reads() {
+        let record = result?;
+        let run_info = header
+            .run_info(record.run_info()?)
+            .expect("run info for read");
+        assert!(run_info.acquisition_id.starts_with("fixture-acquisition-"));
+    }
+
+    // Owned records match the lazy ones field for field.
+    for (lazy, owned) in reader.run_infos().zip(run_infos) {
+        let lazy = lazy?;
+        assert_eq!(&pod5::run_info::RecordBuf::try_from(&lazy)?, owned);
+    }
+    Ok(())
+}

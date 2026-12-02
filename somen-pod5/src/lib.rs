@@ -13,13 +13,14 @@ extern crate core;
 #[cfg(not(any(unix, windows)))]
 compile_error!("This crate only supports Windows and Unix-based operating systems.");
 pub mod file;
+mod header;
 pub mod io;
 pub mod read;
 pub mod record;
 pub mod run_info;
 pub mod signal;
 
-pub use self::io::Reader;
+pub use self::{header::Header, io::Reader};
 
 /// Converts public error types into `std::io::Error` with kind `InvalidData`,
 /// so `?` works in functions returning `io::Result` (ADR 0001 section 6).
