@@ -101,4 +101,34 @@ impl<R: ReferenceModel> ReadRecord<R> {
         buf.extend(raw.iter().map(|&adc| (f32::from(adc) + offset) * scale));
         Ok(buf.len())
     }
+
+    /// Visits the read's signal chunks without decoding them, in order.
+    ///
+    /// Used by the writer to copy compressed signal unchanged.
+    pub(crate) fn for_each_raw_chunk(
+        &self,
+        mut visit: impl FnMut(crate::record::types::LargeData<'_>, u32),
+    ) -> Result<(), ReadSignalError> {
+        let rows = self.signal_row_indexes().map_err(ReadSignalError::Read)?;
+        let context: &Pod5Context<R::ConcurrencyMode> = self.pod5_context();
+        let registry = context.batch_registry();
+        let lookup = registry.signal_lookup();
+        let mut cursor = BatchCursor::new();
+        for &row in rows {
+            let (source, row) = cursor
+                .locate(&lookup, FileRowIndex::new(row), |batch| {
+                    registry.load_signal_batch(batch)
+                })
+                .map_err(ReadSignalError::Access)?;
+            let record = SignalRecord::<
+                <R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>,
+            >::new(source, row);
+            let samples = record.samples().map_err(ReadSignalError::Signal)?;
+            visit(
+                record.raw_signal().map_err(ReadSignalError::Signal)?,
+                samples,
+            );
+        }
+        Ok(())
+    }
 }

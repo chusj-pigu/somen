@@ -14,3 +14,49 @@ pub(crate) mod embedded_file {
     //! todo: flatbuffer embedded_file module doc
 }
 pub(crate) use self::flatbuffer::minknow::reads_format::{ContentType, Format};
+
+pub(crate) mod footer_builder {
+    //! Builds the footer flatbuffer for the writer.
+    use super::flatbuffer::minknow::reads_format::{
+        ContentType, EmbeddedFile, EmbeddedFileArgs, Footer, FooterArgs, Format,
+    };
+
+    /// Serializes a footer. `tables` holds `(offset, length, format, type)`.
+    pub(crate) fn build(
+        file_identifier: &str,
+        software: &str,
+        pod5_version: &str,
+        tables: &[(i64, i64, Format, ContentType)],
+    ) -> Vec<u8> {
+        let mut fbb = flatbuffers::FlatBufferBuilder::new();
+        let contents: Vec<_> = tables
+            .iter()
+            .map(|&(offset, length, format, content_type)| {
+                EmbeddedFile::create(
+                    &mut fbb,
+                    &EmbeddedFileArgs {
+                        offset,
+                        length,
+                        format,
+                        content_type,
+                    },
+                )
+            })
+            .collect();
+        let contents = fbb.create_vector(&contents);
+        let file_identifier = fbb.create_string(file_identifier);
+        let software = fbb.create_string(software);
+        let pod5_version = fbb.create_string(pod5_version);
+        let footer = Footer::create(
+            &mut fbb,
+            &FooterArgs {
+                file_identifier: Some(file_identifier),
+                software: Some(software),
+                pod5_version: Some(pod5_version),
+                contents: Some(contents),
+            },
+        );
+        fbb.finish(footer, None);
+        fbb.finished_data().to_vec()
+    }
+}

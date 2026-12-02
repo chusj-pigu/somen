@@ -16,6 +16,7 @@ arc-swap = "1.9.2"
 arrow = "59.0.0"
 flatbuffers = "25.12.19"
 memmap2 = "0.9.11"
+uuid = { version = "1.29.3", features = ["v4"] }
 zstd = "0.13.3"
 
 [features]

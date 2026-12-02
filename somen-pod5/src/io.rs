@@ -8,4 +8,4 @@ pub mod reader;
 pub(crate) mod vendor;
 pub mod writer;
 
-pub use self::reader::Reader;
+pub use self::{reader::Reader, writer::Writer};
