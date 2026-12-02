@@ -80,7 +80,7 @@ anything, so reading it lazily would only add a failure mode.
 
 | noodles | somen-pod5 |
 |---|---|
-| `reader.records()` -> `impl Iterator<Item = io::Result<Record>>` | `reader.reads()` -> `impl Iterator<Item = io::Result<read::Record>>` |
+| `reader.records()` -> `impl Iterator<Item = io::Result<Record>>` | `reader.reads()` -> `impl Iterator<Item = Result<read::Record, _>>` |
 | | `reader.header().run_infos()` (owned, already loaded) |
 | | `reader.signal_rows()` (raw signal table, mainly for tooling) |
 
@@ -91,13 +91,14 @@ anything, so reading it lazily would only add a failure mode.
   allocation for every record. POD5 read records are already
   allocation-free views, so copying that method would add nothing. The
   allocation that matters is decoded signal, so reuse goes there:
-  `record.read_signal(&mut Vec<i16>) -> io::Result<usize>`, together with
-  `record.signal() -> io::Result<Vec<i16>>` for convenience.
+  `record.read_signal(&mut Vec<i16>) -> Result<usize, _>` for streaming
+  callers. Signal rows already cache their decoded samples and return
+  `&[i16]` from `signal()` (somen-9an).
 
 ### 5. Lazy and owned records
 
 - `read::Record` is lazy. Each field accessor decodes on demand and returns
-  `io::Result<T>` (or `io::Result<Option<T>>` for nullable columns), in the
+  `Result<T, _>` (or `Result<Option<T>, _>` for nullable columns), in the
   same way lazy fields in `bam::Record` are fallible.
 - `read::RecordBuf` and `run_info::RecordBuf` are owned, with public fields
   and builders, and `TryFrom<&Record>`. They are what users edit and what the
@@ -105,14 +106,21 @@ anything, so reading it lazily would only add a failure mode.
 
 ### 6. Errors
 
-Public I/O entry points (`build_from_path`, iterators, record accessors,
-`Writer` methods) return `std::io::Result`, as in noodles.
+Decision (maintainer, 2026-12-02): public APIs return typed `Result`s, not
+`std::io::Result`.
 
-- Decoding and validation failures map to `io::ErrorKind::InvalidData`.
-  They wrap the existing typed errors (`SchemaError`, `ReadError`,
-  `DecoderError`, and so on), which stay public so callers can downcast.
-- Every public error type must be `Send + Sync + 'static` and implement
-  `Display` and `Error`.
+- Each entry point returns its own error type, for example
+  `Result<Reader, OpenError>` and `Result<u16, read::record::Error>`.
+  Callers can match on variants without downcasting.
+- Every public error type is `Send + Sync + 'static`, implements `Display`
+  and `Error`, and exposes its cause through `Error::source`.
+- Every public error type implements `From<E> for std::io::Error` (kind
+  `InvalidData`, or the original kind for I/O failures), so `?` still works
+  in functions returning `io::Result`, as in noodles-based code.
+
+Deviation: noodles uses `io::Result` almost everywhere. POD5 failures are
+mostly schema, Arrow and codec errors rather than I/O, and typed errors keep
+that detail visible without downcasting.
 
 ### 7. Query by read id
 
@@ -173,8 +181,8 @@ writer.finish()?;
 Each restructuring PR under somen-cbc must:
 
 - keep zero-copy record access and batch-ordered iteration;
-- include a before/after benchmark of full-file iteration with signal
-  decode on the real fixtures;
+- include a before/after run of `benches/reader.rs` on a large file from
+  `benches/generate_large.py` (see `benches/README.md`);
 - show no regression beyond noise.
 
 ## Consequences
