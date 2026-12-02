@@ -1,6 +1,6 @@
 # ADR 0001: Map noodles I/O conventions onto POD5
 
-- Status: Proposed
+- Status: Accepted (2026-12-02)
 - Issue: somen-cbc.1 (epic somen-cbc)
 
 ## Context
@@ -72,6 +72,10 @@ opened, and `reader.header()` returns `&Header`.
   records keyed by `acquisition_id`.
 - Run-info tables are small (one row per acquisition), so keeping owned copies
   is cheap. This also solves per-read run-info lookup (somen-x2i).
+- This mirrors SAM `@RG` read groups in `sam::Header`: acquisition metadata
+  that each record references by key. A corrupt run-info table fails the
+  open, since reads cannot be interpreted without calibration and sample
+  rate.
 
 Deviation: there is no `read_header` step. The footer must be read to locate
 anything, so reading it lazily would only add a failure mode.
@@ -135,8 +139,11 @@ for result in reader.query(&index, &ids)? { ... }
 ```
 
 - `read::Index` maps read-id UUIDs to row indexes (somen-eel).
-- Deviation: results come back in file order, not input order, so that
-  batches are visited once. Callers that need input order can sort.
+- Results come back in file order, not input order, so each batch is decoded
+  once. Input order would revisit batches (the cost measured in somen-8ze) or
+  buffer every result. noodles region queries are also file-ordered.
+- The query reports ids that were not found, so callers can warn or fail.
+- An input-ordered `query_ordered()` is deferred until a caller needs it.
 
 ### 8. Writer
 
@@ -154,9 +161,14 @@ writer.finish()?;
   `bgzf::Writer::finish`.
 - Signal is VBZ-encoded and chunked inside `write_record`. A fast path accepts
   already-compressed chunks copied from a reader (somen-j6i.5).
-- Open question for somen-j6i: whether table data is buffered in memory or
-  spilled to temporary files before the container is assembled, since the
-  reference writer also stages tables separately.
+- Layout strategy: signal batches are written straight to the output as
+  they fill, so signal (nearly all of the file) is written once. Read and
+  run-info batches are held in memory and spill to a temporary file once
+  they pass a configurable size limit. `finish` appends those tables and the
+  footer. Only `W: Write` is needed, so stdout and pipes work.
+- The writer builder sets the temporary directory and the in-memory limit.
+- Rejected: everything in memory (fails on large runs) and everything in
+  temporary files (writes the signal twice).
 
 ### 9. Concurrency mode
 
