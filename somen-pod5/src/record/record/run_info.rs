@@ -1,43 +1,24 @@
 // standard
 use std::{
     error::Error,
-    fmt::{
-        self,
-        Display,
-        Formatter,
-    },
+    fmt::{self, Display, Formatter},
 };
 // third party
 
 // local
 use crate::{
-    io::reader::{
-        BatchRef,
-        ReferenceModel,
-        Pod5ContextHandle,
-    },
     file::{
-        BatchRowIndex,
-        IndexOutOfBounds,
-        schema::{
-            ColumnSchema,
-            RunInfoSchema,
-        },
+        BatchRowIndex, IndexOutOfBounds,
+        schema::{ColumnSchema, RunInfoSchema},
     },
+    io::reader::{BatchRef, Pod5ContextHandle, ReferenceModel},
     record::{
-        batch::internal::{
-            RunInfoColumns,
-            arrays::{
-                Indexable,
-            },
-        },
-        iter::{
-            ReadTableIter,
-            ReadTableIterContract,
-            ReadSignalBufferIter,
-            ReadSignalBufferIterContract,
-        },
         Record,
+        batch::internal::{RunInfoColumns, arrays::Indexable},
+        iter::{
+            ReadSignalBufferIter, ReadSignalBufferIterContract, ReadTableIter,
+            ReadTableIterContract,
+        },
         types::FlatMap,
     },
 };
@@ -49,12 +30,10 @@ use crate::{
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum RunInfoColumnError {
     // --- Structural Layout Columns ---
-
     /// The acquisition identifier column contains an invalid null value.
     AcquisitionId,
 
     // --- Core Data Columns ---
-
     /// The acquisition start time column contains an invalid null value.
     AcquisitionStartTime,
 
@@ -86,7 +65,7 @@ pub enum RunInfoColumnError {
     SequencerPosition,
 
     /// The system type column contains an invalid null value.
-    SystemType
+    SystemType,
 }
 
 impl From<RunInfoColumnError> for RunInfoSchema {
@@ -114,7 +93,12 @@ impl Display for RunInfoColumnError {
             Self::AcquisitionId => "Structural",
             _ => "Core data",
         };
-        write!(f, "{} column {} cannot contain null values", variant, RunInfoSchema::from(*self).get_name())
+        write!(
+            f,
+            "{} column {} cannot contain null values",
+            variant,
+            RunInfoSchema::from(*self).get_name()
+        )
     }
 }
 
@@ -164,7 +148,7 @@ pub trait RunInfoRecordContract<R: ReferenceModel>: Record<R> {
 
     /// Returns read-level signal buffers for reads in this acquisition.
     fn signal_buffers(&self) -> Result<Self::SignalBufferIter, Self::RunInfoError>;
-    
+
     // --- Core Column ---
     /// Returns the stored down-casted acquisition identifier.
     fn acquisition_id(&self) -> Result<&str, Self::RunInfoError>;
@@ -180,7 +164,7 @@ pub trait RunInfoRecordContract<R: ReferenceModel>: Record<R> {
     // --- Core Column (Recoverable) ---
     /// Returns the stored down-casted minimum ADC value.
     fn adc_min(&self) -> Result<i16, Self::RunInfoError>;
-    
+
     /// Returns the stored down-casted run context tags.
     fn context_tags(&self) -> Result<Option<FlatMap<'_>>, Self::RunInfoError>;
 
@@ -190,7 +174,7 @@ pub trait RunInfoRecordContract<R: ReferenceModel>: Record<R> {
     // --- Core Column ---
     /// Returns the stored down-casted flow cell identifier.
     fn flow_cell_id(&self) -> Result<&str, Self::RunInfoError>;
-    
+
     // --- Core Column ---
     /// Returns the stored down-casted flow cell product code.
     fn flow_cell_product_code(&self) -> Result<&str, Self::RunInfoError>;
@@ -267,13 +251,21 @@ impl<R: ReferenceModel> RunInfoRecord<R> {
         }
     }
 
-    fn unpack_strict<'a, T, I: Indexable<Value<'a>=T>>(&'a self, indexable: &'a I, error: RunInfoColumnError) -> Result<T, RunInfoError> {
+    fn unpack_strict<'a, T, I: Indexable<Value<'a> = T>>(
+        &'a self,
+        indexable: &'a I,
+        error: RunInfoColumnError,
+    ) -> Result<T, RunInfoError> {
         self.unpack(indexable)?
             .ok_or(RunInfoError::FieldMissing(error))
     }
 
-    fn unpack<'a, T, I: Indexable<Value<'a>=T>>(&'a self, indexable: &'a I) -> Result<Option<T>, RunInfoError> {
-        indexable.index(self.row)
+    fn unpack<'a, T, I: Indexable<Value<'a> = T>>(
+        &'a self,
+        indexable: &'a I,
+    ) -> Result<Option<T>, RunInfoError> {
+        indexable
+            .index(self.row)
             .map_err(RunInfoError::RowIndexOutOfBounds)
     }
 }
@@ -295,7 +287,7 @@ impl<R: ReferenceModel> RunInfoRecordContract<R> for RunInfoRecord<R> {
     type ReadIter = ReadTableIter<R::ConcurrencyMode>;
 
     type SignalBufferIter = ReadSignalBufferIter<R::ConcurrencyMode>;
-    
+
     type RunInfoError = RunInfoError;
 
     fn reads(&self) -> Result<Self::ReadIter, RunInfoError> {
@@ -325,17 +317,11 @@ impl<R: ReferenceModel> RunInfoRecordContract<R> for RunInfoRecord<R> {
     }
 
     fn adc_max(&self) -> Result<i16, RunInfoError> {
-        self.unpack_strict(
-            self.source.adc_max_column(),
-            RunInfoColumnError::AdcMax,
-        )
+        self.unpack_strict(self.source.adc_max_column(), RunInfoColumnError::AdcMax)
     }
 
     fn adc_min(&self) -> Result<i16, RunInfoError> {
-        self.unpack_strict(
-            self.source.adc_min_column(),
-            RunInfoColumnError::AdcMin,
-        )
+        self.unpack_strict(self.source.adc_min_column(), RunInfoColumnError::AdcMin)
     }
 
     fn context_tags(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {

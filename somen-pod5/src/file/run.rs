@@ -3,16 +3,16 @@
 // third party
 
 // local
-use crate::io::reader::{Local, Atomic};
+use crate::io::reader::{Atomic, Local};
 
 mod internal {
     pub(crate) mod backend {
         use crate::io::reader::ConcurrencyMode;
 
-        pub trait Run<M: ConcurrencyMode>{}
+        pub trait Run<M: ConcurrencyMode> {}
 
-        pub struct RunCore<M: ConcurrencyMode>{
-            concurrency_mode:M,
+        pub struct RunCore<M: ConcurrencyMode> {
+            concurrency_mode: M,
         }
     }
 }

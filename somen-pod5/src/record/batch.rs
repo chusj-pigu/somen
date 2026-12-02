@@ -14,12 +14,7 @@
 // standard
 use std::{
     error::Error,
-    fmt::{
-        self,
-        Debug,
-        Display,
-        Formatter
-    },
+    fmt::{self, Debug, Display, Formatter},
     marker::PhantomData,
     ops::Deref,
     sync::Arc,
@@ -28,52 +23,31 @@ use std::{
 use arrow::array::RecordBatch;
 // local
 use crate::{
+    file::{FileRowIndex, schema::SchemaError},
     io::{
-        reader::ConcurrencyMode,
         ipc_reader::IPCReaderError,
-        mmap::{
-            ByteRange,
-            Mmap,
-        },
+        mmap::{ByteRange, Mmap},
+        reader::ConcurrencyMode,
     },
-    record::batch::columns::{
-        BatchColumns,
-    },
-    file::{
-        FileRowIndex,
-        schema::SchemaError,
-    },
+    record::batch::columns::BatchColumns,
 };
 
-mod run_info;
-mod read;
-mod signal;
 mod batch_index;
 pub mod columns;
+mod read;
+mod run_info;
+mod signal;
 
 pub use self::{
     batch_index::*,
-    read::{
-        ConcurrentReadBatch,
-        ReadBatch,
-    },
-    run_info::{
-        ConcurrentRunInfoBatch,
-        RunInfoBatch,
-    },
-    signal::{
-        ConcurrentSignalBatch,
-        SignalBatch,
-    },
+    read::{ConcurrentReadBatch, ReadBatch},
+    run_info::{ConcurrentRunInfoBatch, RunInfoBatch},
+    signal::{ConcurrentSignalBatch, SignalBatch},
 };
-
 
 pub(crate) mod internal {
     pub use self::super::{
-        columns::*,
-        read::internal::*,
-        run_info::internal::*,
-        signal::internal::*,
+        columns::*, read::internal::*, run_info::internal::*, signal::internal::*,
     };
 }
 
@@ -82,14 +56,12 @@ pub mod backend {
     pub use super::internal::*;
 }
 
-
 mod sealed {
     pub trait Seal {}
 }
 
-
 /// The result of initializing a [`Batch`](crate::record::batch).
-pub type BatchResult<M, C> = Result<BatchCore<M,C>, BatchError>;
+pub type BatchResult<M, C> = Result<BatchCore<M, C>, BatchError>;
 
 /// The shared implementation underlying all [`Batch`](crate::record::batch) types.
 ///
@@ -105,16 +77,17 @@ pub struct BatchCore<M: ConcurrencyMode, C: BatchColumns> {
     columns: C,
 
     /// The information required when dropping a batch
-    drop_information: (
-        ByteRange,
-        Arc<Mmap>,
-    ),
+    drop_information: (ByteRange, Arc<Mmap>),
     _mode: PhantomData<M>,
 }
 
 impl<M: ConcurrencyMode, C: BatchColumns> BatchCore<M, C> {
     /// Creates a `BatchCore` from an Arrow [`RecordBatch`].
-    pub(crate) fn new(record: RecordBatch, byte_range: ByteRange, mmap: Arc<Mmap>) -> BatchResult<M, C> {
+    pub(crate) fn new(
+        record: RecordBatch,
+        byte_range: ByteRange,
+        mmap: Arc<Mmap>,
+    ) -> BatchResult<M, C> {
         let columns = C::new(&record)?;
         Ok(Self {
             record,
@@ -180,7 +153,9 @@ impl Display for BatchError {
         match self {
             Self::SchemaError(_) => write!(f, "Schema error"),
             Self::DecodingFailure(_) => write!(f, "Decoding error"),
-            Self::OutOfBounds(e, n) => write!(f, "Row index {} out of bounds for the {n} table", e.value()),
+            Self::OutOfBounds(e, n) => {
+                write!(f, "Row index {} out of bounds for the {n} table", e.value())
+            }
         }
     }
 }

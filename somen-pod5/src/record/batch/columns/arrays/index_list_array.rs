@@ -2,25 +2,12 @@
 
 // third party
 use arrow::{
-    array::{
-        Array,
-        ArrayRef,
-        ListArray,
-        PrimitiveArray,
-        UInt64Array,
-    },
-    datatypes::{
-        DataType,
-        Field,
-        FieldRef,
-    },
+    array::{Array, ArrayRef, ListArray, PrimitiveArray, UInt64Array},
+    datatypes::{DataType, Field, FieldRef},
 };
 // local
-use crate::file::{
-    BatchRowIndex,
-    IndexOutOfBounds,
-};
 use crate::file::schema::SchemaError;
+use crate::file::{BatchRowIndex, IndexOutOfBounds};
 // local
 use crate::record::batch::columns::arrays::{DownCastFailure, FieldType};
 use crate::record::batch::internal::arrays::{Indexable, TryFromArrayRef};
@@ -42,15 +29,12 @@ impl IndexListArray {
     /// returning [`DownCastFailure`] otherwise.
     fn is_valid_index_list_array(data_type: &DataType) -> Result<(), DownCastFailure> {
         if let DataType::List(field_ref) = data_type
-            && *field_ref.data_type() == DataType::UInt64 {
-                return Ok(());
-            }
+            && *field_ref.data_type() == DataType::UInt64
+        {
+            return Ok(());
+        }
 
-        let expected = DataType::List(FieldRef::new(Field::new(
-            "item",
-            DataType::UInt64,
-            false,
-        )));
+        let expected = DataType::List(FieldRef::new(Field::new("item", DataType::UInt64, false)));
 
         Err(DownCastFailure {
             expected,

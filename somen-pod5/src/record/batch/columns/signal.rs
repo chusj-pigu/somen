@@ -4,19 +4,11 @@
 use arrow::array::RecordBatch;
 // local
 use crate::{
-    file::schema::{
-        ColumnSchema,
-        SignalSchema,
-        SignalSchema::*,
-    },
-    record::batch::{
-        BatchError,
-        columns::arrays::*,
-        internal::BatchColumns,
-    }
+    file::schema::{ColumnSchema, SignalSchema, SignalSchema::*},
+    record::batch::{BatchError, columns::arrays::*, internal::BatchColumns},
 };
 
-/// The set of [`columns`](BatchColumns) for 
+/// The set of [`columns`](BatchColumns) for
 /// [`SignalBatchCore`](crate::record::batch::internal::SignalBatchCore).
 pub struct SignalColumns {
     read_id: UuidArray,
@@ -26,7 +18,7 @@ pub struct SignalColumns {
 
 impl BatchColumns for SignalColumns {
     fn new(source: &RecordBatch) -> Result<Self, BatchError> {
-        Ok(Self{
+        Ok(Self {
             read_id: SignalSchema::try_from_array_ref(source, ReadId)?,
             signal: SignalSchema::try_from_array_ref(source, Signal)?,
             samples: SignalSchema::try_from_array_ref(source, Samples)?,

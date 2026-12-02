@@ -9,11 +9,7 @@
 //! Most users will encounter these types through the accessors on [`Record`](crate::record::record).
 
 mod flat_map;
-mod uuid;
 mod large_data;
+mod uuid;
 
-pub use self::{
-    flat_map::*,
-    uuid::*,
-    large_data::*,
-};
+pub use self::{flat_map::*, large_data::*, uuid::*};

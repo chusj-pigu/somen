@@ -1,49 +1,33 @@
 // standard
-use std::{
-    error::Error,
-    fmt::{
-        self,
-        Display,
-        Formatter,
-    },
-};
 use std::fmt::Debug;
 use std::ops::Deref;
+use std::{
+    error::Error,
+    fmt::{self, Display, Formatter},
+};
 // third party
 
 // local
-use crate::{
-    io::reader::{
-        BatchRef,
-        ReferenceModel,
-        Pod5ContextHandle,
-    },
-    file::{
-        BatchRowIndex,
-        IndexOutOfBounds,
-        schema::{
-            ColumnSchema,
-            ReadSchema,
-        },
-    },
-    record::{
-        batch::internal::{
-            ReadColumns,
-            arrays::{
-                Indexable,
-                InvalidUUIDLength,
-            },
-        },
-        Record,
-        types::Uuid,
-        SignalBuffer,
-        internal::contracts::SignalBufferContract
-    },
-};
 use crate::io::decoder::DecoderError;
+use crate::io::reader::ConcurrencyMode;
 use crate::io::reader::Pod5Context;
 use crate::record::batch::internal::SignalColumns;
-use crate::io::reader::ConcurrencyMode;
+use crate::{
+    file::{
+        BatchRowIndex, IndexOutOfBounds,
+        schema::{ColumnSchema, ReadSchema},
+    },
+    io::reader::{BatchRef, Pod5ContextHandle, ReferenceModel},
+    record::{
+        Record, SignalBuffer,
+        batch::internal::{
+            ReadColumns,
+            arrays::{Indexable, InvalidUUIDLength},
+        },
+        internal::contracts::SignalBufferContract,
+        types::Uuid,
+    },
+};
 
 /// Error indicating that a mandatory column in a `ReadBatch` contains an invalid null value.
 ///
@@ -52,7 +36,6 @@ use crate::io::reader::ConcurrencyMode;
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum ReadColumnError {
     // --- Structural Layout Columns ---
-
     /// The read identifier column contains an invalid null value.
     ReadId,
 
@@ -63,7 +46,6 @@ pub enum ReadColumnError {
     RunInfo,
 
     // --- Core Data Columns ---
-
     /// The channel identifier column contains an invalid null value.
     Channel,
 
@@ -106,10 +88,15 @@ impl From<ReadColumnError> for ReadSchema {
 impl Display for ReadColumnError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let variant = match self {
-            Self::ReadId|Self::Signal|Self::RunInfo => "Structural",
+            Self::ReadId | Self::Signal | Self::RunInfo => "Structural",
             _ => "Core data",
         };
-        write!(f, "{} column {} cannot contain null values", variant, ReadSchema::from(*self).get_name())
+        write!(
+            f,
+            "{} column {} cannot contain null values",
+            variant,
+            ReadSchema::from(*self).get_name()
+        )
     }
 }
 
@@ -123,7 +110,7 @@ pub enum ReadError {
 
     /// A UUID value did not contain exactly 16 bytes.
     InvalidUUIDLength(InvalidUUIDLength),
-    
+
     /// todo
     DecoderError(DecoderError),
 
@@ -154,9 +141,11 @@ impl Error for ReadError {
 }
 
 /// Defines the operations of a `ReadRecord`.
-pub trait ReadRecordContract<R: ReferenceModel>: Record<R> {     
+pub trait ReadRecordContract<R: ReferenceModel>: Record<R> {
     /// The [`SignalBuffer`] implementation returned by [`signals()`](Self::signals).
-    type SignalBuffer: SignalBufferContract<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>>;
+    type SignalBuffer: SignalBufferContract<
+        <R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>,
+    >;
 
     /// The type of [`Error`] which can be returned.
     type ReadError: Error;
@@ -211,7 +200,7 @@ pub trait ReadRecordContract<R: ReferenceModel>: Record<R> {
 
     /// Exact running time elapsed since the physical mux layout transitioned.
     fn time_since_mux_change(&self) -> Result<Option<f32>, Self::ReadError>;
-    
+
     /// Total count of discrete internal MinKNOW capture cycle notifications.
     fn num_minknow_events(&self) -> Result<Option<u64>, Self::ReadError>;
 
@@ -230,7 +219,6 @@ pub trait ReadRecordContract<R: ReferenceModel>: Record<R> {
     /// Metric score recording stable non-blocked open channel flow levels.
     fn open_pore_level(&self) -> Result<Option<f32>, Self::ReadError>;
 }
-
 
 /// A zero-copy view over a read record within a POD5 file.
 ///
@@ -261,13 +249,21 @@ impl<R: ReferenceModel> ReadRecord<R> {
         }
     }
 
-    fn unpack_strict<'a, T, I: Indexable<Value<'a>=T>>(&'a self, indexable: &'a I, error: ReadColumnError) -> Result<T, ReadError> {
+    fn unpack_strict<'a, T, I: Indexable<Value<'a> = T>>(
+        &'a self,
+        indexable: &'a I,
+        error: ReadColumnError,
+    ) -> Result<T, ReadError> {
         self.unpack(indexable)?
             .ok_or(ReadError::FieldMissing(error))
     }
 
-    fn unpack<'a, T, I: Indexable<Value<'a>=T>>(&'a self, indexable: &'a I) -> Result<Option<T>, ReadError> {
-        indexable.index(self.row)
+    fn unpack<'a, T, I: Indexable<Value<'a> = T>>(
+        &'a self,
+        indexable: &'a I,
+    ) -> Result<Option<T>, ReadError> {
+        indexable
+            .index(self.row)
             .map_err(ReadError::RowIndexOutOfBounds)
     }
 }
@@ -286,42 +282,35 @@ impl<R: ReferenceModel> Record<R> for ReadRecord<R> {
 }
 
 impl<R: ReferenceModel> ReadRecordContract<R> for ReadRecord<R> {
-    type SignalBuffer = SignalBuffer<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>>;
+    type SignalBuffer =
+        SignalBuffer<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>>;
 
     type ReadError = ReadError;
 
     fn signals(&self) -> Result<Self::SignalBuffer, ReadError> {
         let uuid = self.read_id()?;
-        let decoder:&Pod5Context<R::ConcurrencyMode> = self.pod5_context_handle.deref();
-        decoder.signal_decoder().get_buffer(uuid).map_err(ReadError::DecoderError)
+        let decoder: &Pod5Context<R::ConcurrencyMode> = self.pod5_context_handle.deref();
+        decoder
+            .signal_decoder()
+            .get_buffer(uuid)
+            .map_err(ReadError::DecoderError)
     }
 
     fn read_id(&self) -> Result<Uuid<'_>, ReadError> {
-        self.unpack_strict(
-            self.source.read_id_column(),
-            ReadColumnError::ReadId,
-        )?.map_err(ReadError::InvalidUUIDLength)
+        self.unpack_strict(self.source.read_id_column(), ReadColumnError::ReadId)?
+            .map_err(ReadError::InvalidUUIDLength)
     }
 
     fn signal_row_indexes(&self) -> Result<&[u64], ReadError> {
-        self.unpack_strict(
-            self.source.signal_column(),
-            ReadColumnError::Signal,
-        )
+        self.unpack_strict(self.source.signal_column(), ReadColumnError::Signal)
     }
 
     fn channel(&self) -> Result<u16, ReadError> {
-        self.unpack_strict(
-            self.source.channel_column(),
-            ReadColumnError::Channel,
-        )
+        self.unpack_strict(self.source.channel_column(), ReadColumnError::Channel)
     }
 
     fn well(&self) -> Result<u8, ReadError> {
-        self.unpack_strict(
-            self.source.well_column(),
-            ReadColumnError::Well,
-        )
+        self.unpack_strict(self.source.well_column(), ReadColumnError::Well)
     }
 
     fn pore_type(&self) -> Result<Option<&str>, ReadError> {
@@ -350,10 +339,7 @@ impl<R: ReferenceModel> ReadRecordContract<R> for ReadRecord<R> {
     }
 
     fn start(&self) -> Result<u64, ReadError> {
-        self.unpack_strict(
-            self.source.start_column(),
-            ReadColumnError::Start,
-        )
+        self.unpack_strict(self.source.start_column(), ReadColumnError::Start)
     }
 
     fn median_before(&self) -> Result<Option<f32>, ReadError> {
@@ -397,10 +383,7 @@ impl<R: ReferenceModel> ReadRecordContract<R> for ReadRecord<R> {
     }
 
     fn run_info(&self) -> Result<&str, ReadError> {
-        self.unpack_strict(
-            self.source.run_info_column(),
-            ReadColumnError::RunInfo,
-        )
+        self.unpack_strict(self.source.run_info_column(), ReadColumnError::RunInfo)
     }
 
     fn num_samples(&self) -> Result<u64, ReadError> {

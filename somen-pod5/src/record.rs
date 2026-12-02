@@ -10,10 +10,8 @@
 //! This module also provides supporting types for efficiently traversing the file,
 //! like iterators.
 
-pub mod record;
-pub mod iter;
 pub mod batch;
+pub mod iter;
+pub mod record;
 
-pub use self::{
-    record::*,
-};
+pub use self::record::*;

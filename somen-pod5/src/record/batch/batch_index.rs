@@ -37,7 +37,7 @@ impl From<BatchIndex> for usize {
 pub struct BatchIndexLookup {
     /// The exclusive upper bounds of row indices for each batch,
     /// stored as cumulative running sums.
-    row_indexes: Vec<u64>
+    row_indexes: Vec<u64>,
 }
 
 impl BatchIndexLookup {
@@ -53,7 +53,7 @@ impl BatchIndexLookup {
 
     /// Creates a lookup, returning `None` if the total row count overflows.
     pub fn try_new(batch_lengths: &[RowCount]) -> Option<Self> {
-        let mut row_indexes =  Vec::with_capacity(batch_lengths.len());
+        let mut row_indexes = Vec::with_capacity(batch_lengths.len());
         let mut total: u64 = 0;
         for row_count in batch_lengths {
             total = total.checked_add(row_count.value())?;
@@ -70,7 +70,9 @@ impl BatchIndexLookup {
     /// Returns the `BatchIndex` in which the [`FileRowIndex`] fits,
     /// or None if the `FileRowIndex` doesn't fit in the bounds of any batch.
     pub fn search(&self, index: FileRowIndex) -> Option<BatchIndex> {
-        let batch_index = self.row_indexes.partition_point(|&end| end <= index.value());
+        let batch_index = self
+            .row_indexes
+            .partition_point(|&end| end <= index.value());
         if batch_index == self.row_indexes.len() {
             return None;
         }
@@ -85,7 +87,11 @@ impl BatchIndexLookup {
         if self.row_indexes.len() <= index {
             return None;
         }
-        let start = if index == 0 { 0 } else { self.row_indexes[index - 1] };
+        let start = if index == 0 {
+            0
+        } else {
+            self.row_indexes[index - 1]
+        };
         let end = self.row_indexes[index];
         Some((FileRowIndex::new(start), RowCount::new(end - start)))
     }
@@ -111,8 +117,8 @@ impl<M: ConcurrencyMode> BatchIndexCache<M> {
     pub fn new(source: M::RefCounted<BatchIndexLookup>) -> Self {
         Self {
             source,
-            batch : None,
-            start : None,
+            batch: None,
+            start: None,
             length: None,
         }
     }
@@ -123,18 +129,26 @@ impl<M: ConcurrencyMode> BatchIndexCache<M> {
     /// immediate subsequent batch before resorting to a global binary search.
     pub fn find_batch_index(&mut self, index: FileRowIndex) -> Option<BatchIndex> {
         if let (Some(batch), Some(start), Some(length)) = (self.batch, self.start, self.length) {
-            if index.value().checked_sub(start.value()).is_some_and(|local| local < length.value()) {
+            if index
+                .value()
+                .checked_sub(start.value())
+                .is_some_and(|local| local < length.value())
+            {
                 return Some(batch);
             }
             if let Some(next) = batch.value().checked_add(1) {
                 let batch = BatchIndex::new(next);
                 if let Some((start, length)) = self.source.get(batch)
-                    && index.value().checked_sub(start.value()).is_some_and(|local| local < length.value()) {
-                        self.batch = Some(batch);
-                        self.start = Some(start);
-                        self.length = Some(length);
-                        return Some(batch);
-                    }
+                    && index
+                        .value()
+                        .checked_sub(start.value())
+                        .is_some_and(|local| local < length.value())
+                {
+                    self.batch = Some(batch);
+                    self.start = Some(start);
+                    self.length = Some(length);
+                    return Some(batch);
+                }
             }
         }
         let batch = self.source.search(index)?;
@@ -146,7 +160,7 @@ impl<M: ConcurrencyMode> BatchIndexCache<M> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord,)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 ///
 pub struct BatchRange {
     /// The `start` of the `BatchRange`.
@@ -172,7 +186,7 @@ impl BatchRange {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord,)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 ///
 pub struct TableRange {
     /// The `start` of the `TableRange`.
@@ -198,8 +212,6 @@ impl TableRange {
     }
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,14 +222,29 @@ mod tests {
     fn lookup_skips_empty_batches_and_handles_boundaries() {
         let lookup = BatchIndexLookup::new(&[0.into(), 2.into(), 0.into(), 3.into(), 0.into()]);
         for (row, batch) in [(0, 1), (1, 1), (2, 3), (4, 3)] {
-            assert_eq!(lookup.search(FileRowIndex::new(row)), Some(BatchIndex::new(batch)));
+            assert_eq!(
+                lookup.search(FileRowIndex::new(row)),
+                Some(BatchIndex::new(batch))
+            );
         }
         assert_eq!(lookup.search(FileRowIndex::new(5)), None);
-        assert_eq!(lookup.get(BatchIndex::new(0)), Some((FileRowIndex::new(0), RowCount::new(0))));
-        assert_eq!(lookup.get(BatchIndex::new(2)), Some((FileRowIndex::new(2), RowCount::new(0))));
-        assert_eq!(lookup.get(BatchIndex::new(3)), Some((FileRowIndex::new(2), RowCount::new(3))));
+        assert_eq!(
+            lookup.get(BatchIndex::new(0)),
+            Some((FileRowIndex::new(0), RowCount::new(0)))
+        );
+        assert_eq!(
+            lookup.get(BatchIndex::new(2)),
+            Some((FileRowIndex::new(2), RowCount::new(0)))
+        );
+        assert_eq!(
+            lookup.get(BatchIndex::new(3)),
+            Some((FileRowIndex::new(2), RowCount::new(3)))
+        );
         assert_eq!(lookup.get(BatchIndex::new(5)), None);
-        assert_eq!(BatchIndexLookup::new(&[0.into()]).search(FileRowIndex::new(0)), None);
+        assert_eq!(
+            BatchIndexLookup::new(&[0.into()]).search(FileRowIndex::new(0)),
+            None
+        );
         assert!(BatchIndexLookup::try_new(&[u64::MAX.into(), 1.into()]).is_none());
     }
 
@@ -225,8 +252,17 @@ mod tests {
     fn cache_handles_backwards_and_empty_batch_jumps() {
         let lookup = Rc::new(BatchIndexLookup::new(&[2.into(), 0.into(), 3.into()]));
         let mut cache = BatchIndexCache::<Local>::new(lookup);
-        for (row, batch) in [(0, Some(0)), (2, Some(2)), (4, Some(2)), (0, Some(0)), (5, None)] {
-            assert_eq!(cache.find_batch_index(FileRowIndex::new(row)), batch.map(BatchIndex::new));
+        for (row, batch) in [
+            (0, Some(0)),
+            (2, Some(2)),
+            (4, Some(2)),
+            (0, Some(0)),
+            (5, None),
+        ] {
+            assert_eq!(
+                cache.find_batch_index(FileRowIndex::new(row)),
+                batch.map(BatchIndex::new)
+            );
         }
     }
 }

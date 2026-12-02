@@ -27,15 +27,13 @@ fn backend_exports_are_usable_by_external_generic_code() {
             Atomic, BatchRef, BatchRefOf, ConcurrencyMode, GuardBatchRef, Local, RcBatchRef,
         },
         record::batch::{
-            columns::ReadColumns,
-            ReadBatch, ConcurrentReadBatch,
-            RunInfoBatch, ConcurrentRunInfoBatch,
-            SignalBatch, ConcurrentSignalBatch,
+            ConcurrentReadBatch, ConcurrentRunInfoBatch, ConcurrentSignalBatch, ReadBatch,
+            RunInfoBatch, SignalBatch,
             backend::{
-                ReadBatch as ReadBatchContract,
-                RunInfoBatch as RunInfoBatchContract,
+                ReadBatch as ReadBatchContract, RunInfoBatch as RunInfoBatchContract,
                 SignalBatch as SignalBatchContract,
             },
+            columns::ReadColumns,
         },
     };
 

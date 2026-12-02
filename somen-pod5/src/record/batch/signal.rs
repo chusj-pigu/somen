@@ -10,18 +10,14 @@ pub(crate) mod internal {
 
     // local
     use crate::{
-        file::{
-            FileRowIndex,
-            IndexOutOfBounds,
-            RowCount,
-        },
+        file::{FileRowIndex, IndexOutOfBounds, RowCount},
         io::reader::{BatchRefOf, ConcurrencyMode},
-        record::internal::contracts::SignalRecordContract
+        record::internal::contracts::SignalRecordContract,
     };
     // local
+    use crate::record::SignalRecord;
     use crate::record::batch::columns::SignalColumns;
     use crate::record::iter::{SignalBufferIter, SignalBufferIterContract};
-    use crate::record::SignalRecord;
 
     /// Defines the operations of a `SignalBatch`.
     pub trait SignalBatch<M: ConcurrencyMode> {
@@ -38,7 +34,10 @@ pub(crate) mod internal {
         ///
         /// Returns [`IndexOutOfBounds`] if `global_row` points outside the
         /// current batch's boundaries.
-        fn single_row(&self, global_row: FileRowIndex) -> Result<Self::SignalRecord, IndexOutOfBounds>;
+        fn single_row(
+            &self,
+            global_row: FileRowIndex,
+        ) -> Result<Self::SignalRecord, IndexOutOfBounds>;
 
         /// Returns a variant of a [`SignalBufferIter`](Self::SignalBufferIter) of the records in this batch.
         fn records(&self) -> Self::SignalBufferIter;
@@ -59,10 +58,7 @@ pub(crate) mod internal {
     impl<M: ConcurrencyMode> SignalBatchCore<M> {
         /// Creates a `SignalBatchCore` from a resolved batch reference and
         /// its starting row within the signal table.
-        pub(crate) fn new(
-            batch_ref: BatchRefOf<M, SignalColumns>,
-            start: FileRowIndex,
-        ) -> Self {
+        pub(crate) fn new(batch_ref: BatchRefOf<M, SignalColumns>, start: FileRowIndex) -> Self {
             Self { batch_ref, start }
         }
     }
@@ -71,9 +67,13 @@ pub(crate) mod internal {
         type SignalRecord = SignalRecord<M::InitialReferenceModel<SignalColumns>>;
         type SignalBufferIter = SignalBufferIter<M>;
 
-        fn single_row(&self, global_row: FileRowIndex) -> Result<Self::SignalRecord, IndexOutOfBounds> {
+        fn single_row(
+            &self,
+            global_row: FileRowIndex,
+        ) -> Result<Self::SignalRecord, IndexOutOfBounds> {
             let row_count = RowCount::new(self.batch_ref.as_record_batch().num_rows() as u64);
-            let local = global_row.in_range(self.start, row_count)
+            let local = global_row
+                .in_range(self.start, row_count)
                 .filter(|in_range| *in_range)
                 .and_then(|_| global_row.local(self.start))
                 .ok_or(IndexOutOfBounds(global_row.value()))?;
@@ -86,10 +86,22 @@ pub(crate) mod internal {
     }
 }
 
-#[cfg_attr(feature = "backend", doc = "The single-threaded variant of the [`SignalBatch`](internal::SignalBatchCore) generic.")]
-#[cfg_attr(not(feature = "backend"), doc = "The single-threaded variant of a `SignalBatch`.")]
+#[cfg_attr(
+    feature = "backend",
+    doc = "The single-threaded variant of the [`SignalBatch`](internal::SignalBatchCore) generic."
+)]
+#[cfg_attr(
+    not(feature = "backend"),
+    doc = "The single-threaded variant of a `SignalBatch`."
+)]
 pub type SignalBatch = internal::SignalBatchCore<Local>;
 
-#[cfg_attr(feature = "backend", doc = "The concurrent variant of the [`SignalBatch`](internal::SignalBatchCore) generic.")]
-#[cfg_attr(not(feature = "backend"), doc = "The concurrent variant of a `SignalBatch`.")]
+#[cfg_attr(
+    feature = "backend",
+    doc = "The concurrent variant of the [`SignalBatch`](internal::SignalBatchCore) generic."
+)]
+#[cfg_attr(
+    not(feature = "backend"),
+    doc = "The concurrent variant of a `SignalBatch`."
+)]
 pub type ConcurrentSignalBatch = internal::SignalBatchCore<Atomic>;

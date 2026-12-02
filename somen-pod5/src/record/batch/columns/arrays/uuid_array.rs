@@ -1,20 +1,10 @@
 // standard
-use std::{
-    error::Error,
-    fmt,
-};
+use std::{error::Error, fmt};
 // third party
-use arrow::array::{
-        Array,
-        ArrayRef,
-        FixedSizeBinaryArray,
-    };
+use arrow::array::{Array, ArrayRef, FixedSizeBinaryArray};
 // local
-use crate::file::{
-    BatchRowIndex,
-    IndexOutOfBounds,
-};
 use crate::file::schema::SchemaError;
+use crate::file::{BatchRowIndex, IndexOutOfBounds};
 // local
 use crate::record::batch::columns::arrays::FieldType;
 use crate::record::batch::internal::arrays::{Indexable, TryFromArrayRef};
@@ -102,7 +92,9 @@ impl UuidArray {
         let index: usize = index.into();
 
         if index >= array.len() {
-            return Err(UuidArrayError::RowIndexOutOfBounds(IndexOutOfBounds::from(index)));
+            return Err(UuidArrayError::RowIndexOutOfBounds(IndexOutOfBounds::from(
+                index,
+            )));
         }
 
         if array.is_null(index) {
@@ -131,10 +123,10 @@ impl TryFromArrayRef for UuidArray {
 impl Indexable for UuidArray {
     type Value<'a> = Result<Uuid<'a>, InvalidUUIDLength>;
 
-    fn index(&self, index: BatchRowIndex) 
-        -> Result<Option<
-            Result<Uuid<'_>, InvalidUUIDLength>
-        >, IndexOutOfBounds> {
+    fn index(
+        &self,
+        index: BatchRowIndex,
+    ) -> Result<Option<Result<Uuid<'_>, InvalidUUIDLength>>, IndexOutOfBounds> {
         let array = &self.0;
         let index: usize = index.into();
 

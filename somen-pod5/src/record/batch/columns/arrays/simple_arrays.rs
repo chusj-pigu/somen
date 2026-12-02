@@ -1,17 +1,10 @@
 // standard
 
 // third party
-use arrow::array::{
-        self,
-        Array,
-        ArrayRef,
-    };
+use arrow::array::{self, Array, ArrayRef};
 // local
-use crate::file::{
-    BatchRowIndex,
-    IndexOutOfBounds,
-};
 use crate::file::schema::SchemaError;
+use crate::file::{BatchRowIndex, IndexOutOfBounds};
 // local
 use crate::record::batch::columns::arrays::FieldType;
 use crate::record::batch::internal::arrays::{Indexable, TryFromArrayRef};
@@ -55,7 +48,7 @@ macro_rules! simple_array_dynamic {
                 self.0
             }
         }
-        
+
         impl TryFromArrayRef for $wrapper {
             #[inline]
             fn try_from_array_ref(
@@ -65,7 +58,7 @@ macro_rules! simple_array_dynamic {
                 Ok(Self::from_raw_parts(array_ref.to_data().into()))
             }
         }
-        
+
         impl Indexable for $wrapper {
             type Value<'a> = $value;
 
@@ -87,17 +80,16 @@ macro_rules! simple_array_dynamic {
     };
 }
 
-simple_array!(BooleanArray,Bool,bool);
+simple_array!(BooleanArray, Bool, bool);
 simple_array_dynamic!(EpochMillisArray, TimestampMillisecondArray, Timestamp, i64);
-simple_array!(Float32Array,Float,f32);
-simple_array!(Int16Array,Int16,i16);
+simple_array!(Float32Array, Float, f32);
+simple_array!(Int16Array, Int16, i16);
 simple_array_dynamic!(SignalBinaryArray, LargeBinaryArray, LargeBinary, &'a [u8]);
-simple_array!(StringArray,Utf8,&'a str);
-simple_array!(UInt8Array,UInt8,u8);
-simple_array!(UInt16Array,UInt16,u16);
-simple_array!(UInt32Array,UInt32,u32);
-simple_array!(UInt64Array,UInt64,u64);
-
+simple_array!(StringArray, Utf8, &'a str);
+simple_array!(UInt8Array, UInt8, u8);
+simple_array!(UInt16Array, UInt16, u16);
+simple_array!(UInt32Array, UInt32, u32);
+simple_array!(UInt64Array, UInt64, u64);
 
 /*
 

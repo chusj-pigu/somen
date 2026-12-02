@@ -2,38 +2,32 @@
 // third party
 
 // local
-use crate::{
-    io::reader::ReferenceModel,
-    record::batch::internal::BatchColumns,
-};
+use crate::{io::reader::ReferenceModel, record::batch::internal::BatchColumns};
 
-pub mod types;
+mod buffer;
 mod read;
 mod run_info;
 mod signal;
-mod buffer;
+pub mod types;
 
 pub use self::{
-    read::{ReadRecord, ReadError, ReadColumnError},
-    run_info::{RunInfoRecord, RunInfoError, RunInfoColumnError},
-    signal::{SignalRecord, SignalError, SignalColumnError, SignalData},
-    buffer::SignalBuffer
+    buffer::SignalBuffer,
+    read::{ReadColumnError, ReadError, ReadRecord},
+    run_info::{RunInfoColumnError, RunInfoError, RunInfoRecord},
+    signal::{SignalColumnError, SignalData, SignalError, SignalRecord},
 };
 
 pub(crate) mod internal {
     pub mod contracts {
         pub use self::super::super::{
-            read::ReadRecordContract,
-            run_info::RunInfoRecordContract,
-            signal::SignalRecordContract,
-            buffer::SignalBufferContract,
+            buffer::SignalBufferContract, read::ReadRecordContract,
+            run_info::RunInfoRecordContract, signal::SignalRecordContract,
         };
     }
 }
 
 #[cfg(feature = "backend")]
 pub use self::internal::contracts;
-
 
 /// A `Record` provides access to a specific row in a [`Batch`](crate::record::batch)
 /// and describes how it can be turned into an owned variant which can live longer and
@@ -42,8 +36,7 @@ pub use self::internal::contracts;
 ///
 
 /// A `Record` can  
-pub trait Record<R: ReferenceModel>
-{
+pub trait Record<R: ReferenceModel> {
     /// The type of [`Batch`] the record references.
     type BatchColumns: BatchColumns;
 

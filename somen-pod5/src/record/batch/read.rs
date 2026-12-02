@@ -3,10 +3,7 @@
 // third party
 
 // local
-use crate::io::reader::{
-    Atomic,
-    Local,
-};
+use crate::io::reader::{Atomic, Local};
 
 pub(crate) mod internal {
     // standard
@@ -15,22 +12,14 @@ pub(crate) mod internal {
 
     // local
     use crate::{
-        file::{
-            FileRowIndex,
-            IndexOutOfBounds,
-            RowCount,
-        },
-        io::reader::{
-            BatchRefOf,
-            ConcurrencyMode,
-            Pod5ContextHandleOf,
-        },
+        file::{FileRowIndex, IndexOutOfBounds, RowCount},
+        io::reader::{BatchRefOf, ConcurrencyMode, Pod5ContextHandleOf},
         record::{
+            ReadRecord,
             batch::columns::ReadColumns,
             internal::contracts::ReadRecordContract,
-            iter::{ReadIterContract, ReadIter},
-            ReadRecord,
-        }
+            iter::{ReadIter, ReadIterContract},
+        },
     };
 
     /// Defines the operations of a `ReadBatch`.
@@ -48,7 +37,10 @@ pub(crate) mod internal {
         ///
         /// Returns [`IndexOutOfBounds`] if `global_row` points outside the
         /// current batch's boundaries.
-        fn single_row(&self, global_row: FileRowIndex) -> Result<Self::ReadRecord, IndexOutOfBounds>;
+        fn single_row(
+            &self,
+            global_row: FileRowIndex,
+        ) -> Result<Self::ReadRecord, IndexOutOfBounds>;
 
         /// Returns a variant of a [`ReadIter`](Self::ReadIter) of the records in this batch.
         fn records(&self) -> Self::ReadIter;
@@ -78,7 +70,11 @@ pub(crate) mod internal {
             start: FileRowIndex,
             context: Pod5ContextHandleOf<M, ReadColumns>,
         ) -> Self {
-            Self { batch_ref, start, context }
+            Self {
+                batch_ref,
+                start,
+                context,
+            }
         }
     }
 
@@ -86,13 +82,21 @@ pub(crate) mod internal {
         type ReadRecord = ReadRecord<M::InitialReferenceModel<ReadColumns>>;
         type ReadIter = ReadIter<M>;
 
-        fn single_row(&self, global_row: FileRowIndex) -> Result<Self::ReadRecord, IndexOutOfBounds> {
+        fn single_row(
+            &self,
+            global_row: FileRowIndex,
+        ) -> Result<Self::ReadRecord, IndexOutOfBounds> {
             let row_count = RowCount::new(self.batch_ref.as_record_batch().num_rows() as u64);
-            let local = global_row.in_range(self.start, row_count)
+            let local = global_row
+                .in_range(self.start, row_count)
                 .filter(|in_range| *in_range)
                 .and_then(|_| global_row.local(self.start))
                 .ok_or(IndexOutOfBounds(global_row.value()))?;
-            Ok(ReadRecord::new(self.batch_ref.clone(), local, self.context.clone()))
+            Ok(ReadRecord::new(
+                self.batch_ref.clone(),
+                local,
+                self.context.clone(),
+            ))
         }
 
         fn records(&self) -> Self::ReadIter {
@@ -101,10 +105,22 @@ pub(crate) mod internal {
     }
 }
 
-#[cfg_attr(feature = "backend", doc = "The single-threaded variant of the [`ReadBatch`](internal::ReadBatchCore) generic.")]
-#[cfg_attr(not(feature = "backend"), doc = "The single-threaded variant of a `ReadBatch`.")]
+#[cfg_attr(
+    feature = "backend",
+    doc = "The single-threaded variant of the [`ReadBatch`](internal::ReadBatchCore) generic."
+)]
+#[cfg_attr(
+    not(feature = "backend"),
+    doc = "The single-threaded variant of a `ReadBatch`."
+)]
 pub type ReadBatch = internal::ReadBatchCore<Local>;
 
-#[cfg_attr(feature = "backend", doc = "The concurrent variant of the [`ReadBatch`](internal::ReadBatchCore) generic.")]
-#[cfg_attr(not(feature = "backend"), doc = "The concurrent variant of a `ReadBatch`.")]
+#[cfg_attr(
+    feature = "backend",
+    doc = "The concurrent variant of the [`ReadBatch`](internal::ReadBatchCore) generic."
+)]
+#[cfg_attr(
+    not(feature = "backend"),
+    doc = "The concurrent variant of a `ReadBatch`."
+)]
 pub type ConcurrentReadBatch = internal::ReadBatchCore<Atomic>;

@@ -12,6 +12,6 @@ extern crate core;
 
 #[cfg(not(any(unix, windows)))]
 compile_error!("This crate only supports Windows and Unix-based operating systems.");
-pub mod io;
 pub mod file;
+pub mod io;
 pub mod record;

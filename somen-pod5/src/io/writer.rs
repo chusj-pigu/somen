@@ -4,5 +4,4 @@
 
 // local
 
-
 pub struct Writer;

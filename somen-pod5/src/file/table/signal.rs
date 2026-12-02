@@ -3,48 +3,32 @@ use std::sync::OnceLock;
 
 // third party
 // local
+use crate::file::table::BatchProvider;
+use crate::io::mmap::ByteRange;
+use crate::record::SignalRecord;
+use crate::record::internal::contracts::SignalRecordContract;
 use crate::{
+    file::{
+        FileRowIndex,
+        schema::{ColumnSchema, SignalSchema},
+        table::{TableAccessError, TableError},
+    },
     io::{
-        reader::{
-            BatchRefOf,
-            RefCounted,
-            ConcurrencyMode,
-            InitialBatchRef,
-            Pod5Context,
-            WeakRefCounted,
-        },
-        ipc_reader::{
-            IPCReader,
-            Metadata,
-        },
+        ipc_reader::{IPCReader, Metadata},
         mmap::Mmap,
+        reader::{
+            BatchRefOf, ConcurrencyMode, InitialBatchRef, Pod5Context, RefCounted, WeakRefCounted,
+        },
     },
     record::{
         batch::{
-            BatchCore,
-            BatchError,
-            BatchIndex,
-            BatchIndexLookup,
-            BatchResult,
-            TableName,
-            columns::{
-                BatchColumns,
-                SignalColumns,
-            },
+            BatchCore, BatchError, BatchIndex, BatchIndexLookup, BatchResult, TableName,
+            columns::{BatchColumns, SignalColumns},
         },
-        iter::{SignalIter, SignalIterContract}
+        iter::{SignalIter, SignalIterContract},
     },
-    file::{
-        schema::{ColumnSchema, SignalSchema},
-        table::{TableAccessError, TableError},
-        FileRowIndex,
-    }
 };
 use std::sync::Arc;
-use crate::file::table::BatchProvider;
-use crate::io::mmap::ByteRange;
-use crate::record::internal::contracts::SignalRecordContract;
-use crate::record::SignalRecord;
 
 /// todo
 pub trait SignalTableContract<M: ConcurrencyMode> {
@@ -92,7 +76,7 @@ impl<M: ConcurrencyMode> SignalTable<M> {
         table_range: ByteRange,
     ) -> Result<(Self, Metadata), TableError> {
         let buffer = Mmap::table_buffer(&mmap, table_range);
-        let (ipc_reader,schema,  metadata) = IPCReader::new(buffer)?;
+        let (ipc_reader, schema, metadata) = IPCReader::new(buffer)?;
         SignalSchema::validate_schema(schema)?;
         let batch_index_lookup = ipc_reader.get_batch_index_lookup()?;
         Ok((
@@ -103,7 +87,7 @@ impl<M: ConcurrencyMode> SignalTable<M> {
                 table_offset: table_range.start(),
                 context: OnceLock::new(),
             },
-            metadata
+            metadata,
         ))
     }
 
@@ -142,7 +126,9 @@ impl<M: ConcurrencyMode> SignalTable<M> {
 }
 
 impl<M: ConcurrencyMode> BatchProvider<M, SignalColumns> for SignalTable<M> {
-    fn num_batches(&self) -> usize { self.ipc_reader.num_batches() }
+    fn num_batches(&self) -> usize {
+        self.ipc_reader.num_batches()
+    }
     fn get_batch(&self, batch_index: BatchIndex) -> BatchResult<M, SignalColumns> {
         let batch = self.ipc_reader.get_batch(batch_index)?;
         BatchCore::new(batch, self.file_batch_range(batch_index), self.mmap.clone())
@@ -176,16 +162,18 @@ impl<M: ConcurrencyMode> SignalTableContract<M> for SignalTable<M> {
             .ok_or(TableAccessError::RowOutOfBounds(index))?;
         let batch = <Self as SignalTableContract<M>>::get_batch(self, batch_index)
             .map_err(TableAccessError::from)?;
-        let shared = <BatchRefOf<M, SignalColumns> as InitialBatchRef<SignalColumns>>::share(Ok(batch));
-        let source = <BatchRefOf<M, SignalColumns> as InitialBatchRef<SignalColumns>>::from_shared(shared)
-            .map_err(|_| TableAccessError::ReferenceConstruction)?;
+        let shared =
+            <BatchRefOf<M, SignalColumns> as InitialBatchRef<SignalColumns>>::share(Ok(batch));
+        let source =
+            <BatchRefOf<M, SignalColumns> as InitialBatchRef<SignalColumns>>::from_shared(shared)
+                .map_err(|_| TableAccessError::ReferenceConstruction)?;
         Ok(SignalRecord::new(source, row))
     }
 
     fn find_batch(&self, row_index: FileRowIndex) -> BatchResult<M, SignalColumns> {
         let index = match self.batch_index_lookup.search(row_index) {
             Some(index) => index,
-            None => return Err(BatchError::OutOfBounds(row_index, TableName::Signal ))
+            None => return Err(BatchError::OutOfBounds(row_index, TableName::Signal)),
         };
         <Self as SignalTableContract<M>>::get_batch(self, index)
     }

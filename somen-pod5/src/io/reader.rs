@@ -6,25 +6,18 @@
 
 mod internal {
     // standard
-    use std::{ops::Deref, rc::Rc, sync::Arc, rc, sync};
+    use std::{ops::Deref, rc, rc::Rc, sync, sync::Arc};
     //third party
     use arc_swap::Guard;
     // local
+    use crate::io::decoder::SignalDecoder;
+    use crate::record::batch::BatchError;
     use crate::{
         file::distribution::{
-            ArcBatchRefTracker,
-            BatchRefTracker,
-            BatchRegistry,
-            RcBatchRefTracker,
+            ArcBatchRefTracker, BatchRefTracker, BatchRegistry, RcBatchRefTracker,
         },
-        record::batch::{
-            internal::BatchColumns,
-            BatchCore,
-            BatchResult,
-        },
+        record::batch::{BatchCore, BatchResult, internal::BatchColumns},
     };
-    use crate::record::batch::BatchError;
-    use crate::io::decoder::SignalDecoder;
 
     mod sealed {
         /// todo
@@ -96,7 +89,7 @@ mod internal {
     }
 
     impl<T> sealed::RefCountedSeal for Rc<T> {}
-    impl<T> RefCounted<Local, T> for Rc<T>{
+    impl<T> RefCounted<Local, T> for Rc<T> {
         type WeakRefCounted = rc::Weak<T>;
 
         fn new(t: T) -> Self {
@@ -110,7 +103,7 @@ mod internal {
     }
 
     impl<T> sealed::RefCountedSeal for Arc<T> {}
-    impl<T> RefCounted<Atomic, T> for Arc<T>{
+    impl<T> RefCounted<Atomic, T> for Arc<T> {
         type WeakRefCounted = sync::Weak<T>;
 
         fn new(t: T) -> Self {
@@ -129,7 +122,9 @@ mod internal {
     /// allocated in the heap.
     /// When the last `BatchRef` pointer to a given batch is destroyed,
     /// the batch stored in that allocation is also dropped.
-    pub trait BatchRef<C: BatchColumns>: Deref<Target = BatchCore<Self::ConcurrencyMode, C>> + sealed::BatchRefSeal + Clone {
+    pub trait BatchRef<C: BatchColumns>:
+        Deref<Target = BatchCore<Self::ConcurrencyMode, C>> + sealed::BatchRefSeal + Clone
+    {
         /// The [`ConcurrencyMode`] type associated with the `BatchRef`.
         type ConcurrencyMode: ConcurrencyMode;
 
@@ -141,7 +136,7 @@ mod internal {
     }
 
     /// todo
-    pub trait ErrorRef: Deref<Target = BatchError> + sealed::ErrorRefSeal{}
+    pub trait ErrorRef: Deref<Target = BatchError> + sealed::ErrorRefSeal {}
 
     /// A local batch accessor.
     ///
@@ -158,13 +153,17 @@ mod internal {
         type Shared: Clone;
 
         /// todo
-        fn new (input: Self::Input) -> Result<Self, Self::ErrorRef> where Self: Sized;
+        fn new(input: Self::Input) -> Result<Self, Self::ErrorRef>
+        where
+            Self: Sized;
 
         /// Stores a decoded batch result in a cloneable owner.
         fn share(result: BatchResult<Self::ConcurrencyMode, C>) -> Self::Shared;
 
         /// Obtains a batch reference from a shared owner.
-        fn from_shared(shared: Self::Shared) -> Result<Self, Self::ErrorRef> where Self: Sized;
+        fn from_shared(shared: Self::Shared) -> Result<Self, Self::ErrorRef>
+        where
+            Self: Sized;
     }
 
     /// An owned batch pointer.
@@ -178,9 +177,7 @@ mod internal {
     /// todo
     #[must_use]
     #[repr(transparent)]
-    pub struct RcErrorRef<C: BatchColumns>(
-        Rc<BatchResult<Local, C>>,
-    );
+    pub struct RcErrorRef<C: BatchColumns>(Rc<BatchResult<Local, C>>);
 
     impl<C: BatchColumns> RcErrorRef<C> {
         /// todo
@@ -210,9 +207,7 @@ mod internal {
     /// todo
     #[must_use]
     #[repr(transparent)]
-    pub struct RcBatchRef<C: BatchColumns>(
-        Rc<BatchResult<Local, C>>,
-    );
+    pub struct RcBatchRef<C: BatchColumns>(Rc<BatchResult<Local, C>>);
 
     impl<C: BatchColumns> Clone for RcBatchRef<C> {
         fn clone(&self) -> Self {
@@ -255,11 +250,11 @@ mod internal {
         fn new(input: Rc<BatchResult<Local, C>>) -> Result<Self, RcErrorRef<C>> {
             match input.deref() {
                 Ok(_) => Ok(Self(input)),
-                Err(_) => {
-                    match RcErrorRef::new(input) {
-                        Ok(rc_error_rf) => Err(rc_error_rf),
-                        Err(_) => panic!("RcErrorRef failed to maintain invariant, failed to initialize on input Err(_)"),
-                    }
+                Err(_) => match RcErrorRef::new(input) {
+                    Ok(rc_error_rf) => Err(rc_error_rf),
+                    Err(_) => panic!(
+                        "RcErrorRef failed to maintain invariant, failed to initialize on input Err(_)"
+                    ),
                 },
             }
         }
@@ -276,15 +271,15 @@ mod internal {
     /// todo
     #[must_use]
     #[repr(transparent)]
-    pub struct GuardErrorRef<C: BatchColumns>(
-        Guard<Option<Arc<BatchResult<Atomic, C>>>>,
-    );
+    pub struct GuardErrorRef<C: BatchColumns>(Guard<Option<Arc<BatchResult<Atomic, C>>>>);
 
     impl<C: BatchColumns> GuardErrorRef<C> {
         /// todo
-        pub fn new(input: Guard<Option<Arc<BatchResult<Atomic, C>>>>) -> Option<Result<Self, Guard<Option<Arc<BatchResult<Atomic, C>>>>>> {
+        pub fn new(
+            input: Guard<Option<Arc<BatchResult<Atomic, C>>>>,
+        ) -> Option<Result<Self, Guard<Option<Arc<BatchResult<Atomic, C>>>>>> {
             match input.as_ref()?.as_ref() {
-                Err(_) => {Some(Ok(Self(input)))},
+                Err(_) => Some(Ok(Self(input))),
                 Ok(_) => Some(Err(input)),
             }
         }
@@ -297,7 +292,14 @@ mod internal {
             // Safety:
             // The Result is validated to be Err during
             // initialization and cannot be modified.
-            unsafe { self.0.as_ref().unwrap_unchecked().as_ref().as_ref().unwrap_err_unchecked() }
+            unsafe {
+                self.0
+                    .as_ref()
+                    .unwrap_unchecked()
+                    .as_ref()
+                    .as_ref()
+                    .unwrap_err_unchecked()
+            }
         }
     }
 
@@ -320,9 +322,7 @@ mod internal {
     /// pointer unexpectedly evaluates to [`None`].
     #[must_use]
     #[repr(transparent)]
-    pub struct GuardBatchRef<C: BatchColumns>(
-        Guard<Option<Arc<BatchResult<Atomic, C>>>>,
-    );
+    pub struct GuardBatchRef<C: BatchColumns>(Guard<Option<Arc<BatchResult<Atomic, C>>>>);
 
     impl<C: BatchColumns> Clone for GuardBatchRef<C> {
         fn clone(&self) -> Self {
@@ -340,7 +340,14 @@ mod internal {
             // Safety:
             // The Result is validated to be Some(Ok) during
             // initialization and cannot be modified.
-            unsafe { self.0.as_ref().unwrap_unchecked().as_ref().as_ref().unwrap_unchecked() }
+            unsafe {
+                self.0
+                    .as_ref()
+                    .unwrap_unchecked()
+                    .as_ref()
+                    .as_ref()
+                    .unwrap_unchecked()
+            }
         }
     }
 
@@ -369,16 +376,22 @@ mod internal {
 
         type Shared = Arc<BatchResult<Atomic, C>>;
 
-        fn new<'a>(input: Guard<Option<Arc<BatchResult<Atomic, C>>>>) -> Result<Self, GuardErrorRef<C>> {
+        fn new<'a>(
+            input: Guard<Option<Arc<BatchResult<Atomic, C>>>>,
+        ) -> Result<Self, GuardErrorRef<C>> {
             match input.as_ref() {
                 Some(result) => match result.as_ref() {
-                    Ok(_)=> Ok(Self(input)),
+                    Ok(_) => Ok(Self(input)),
                     Err(_) => match GuardErrorRef::new(input) {
                         Some(result) => match result {
                             Ok(guard_error_ref) => Err(guard_error_ref),
-                            Err(_) => panic!("GuardErrorRef failed to maintain invariant, failed to initialize on input Err(_) "),
+                            Err(_) => panic!(
+                                "GuardErrorRef failed to maintain invariant, failed to initialize on input Err(_) "
+                            ),
                         },
-                        None => panic!("GuardErrorRef failed to maintain invariant, failed to initialize on input Some(_) "),
+                        None => panic!(
+                            "GuardErrorRef failed to maintain invariant, failed to initialize on input Some(_) "
+                        ),
                     },
                 },
                 None => panic!("GuardBatchRef invariant violated: Guard was None "),
@@ -397,9 +410,7 @@ mod internal {
     /// todo
     #[must_use]
     #[repr(transparent)]
-    pub struct ArcBatchRef<C: BatchColumns>(
-        Arc<BatchResult<Atomic, C>>,
-    );
+    pub struct ArcBatchRef<C: BatchColumns>(Arc<BatchResult<Atomic, C>>);
 
     impl<C: BatchColumns> Clone for ArcBatchRef<C> {
         fn clone(&self) -> Self {
@@ -463,7 +474,9 @@ mod internal {
     }
 
     /// todo
-    pub trait Pod5ContextHandle<M: ConcurrencyMode>: Clone + Deref<Target = Pod5Context<M>> {
+    pub trait Pod5ContextHandle<M: ConcurrencyMode>:
+        Clone + Deref<Target = Pod5Context<M>>
+    {
         /// todo
         fn new(inner: M::RefCounted<Pod5Context<M>>) -> Self;
 
@@ -475,7 +488,7 @@ mod internal {
     }
 
     /// todo
-    pub struct InitialPod5ContextHandle<M: ConcurrencyMode> (Rc<M::RefCounted<Pod5Context<M>>>);
+    pub struct InitialPod5ContextHandle<M: ConcurrencyMode>(Rc<M::RefCounted<Pod5Context<M>>>);
 
     impl<M: ConcurrencyMode> Clone for InitialPod5ContextHandle<M> {
         fn clone(&self) -> Self {
@@ -507,7 +520,7 @@ mod internal {
     }
 
     /// todo
-    pub struct StoredPod5ContextHandle<M: ConcurrencyMode> (M::RefCounted<Pod5Context<M>>);
+    pub struct StoredPod5ContextHandle<M: ConcurrencyMode>(M::RefCounted<Pod5Context<M>>);
 
     impl<M: ConcurrencyMode> Clone for StoredPod5ContextHandle<M> {
         fn clone(&self) -> Self {
@@ -549,18 +562,24 @@ mod internal {
         type BatchRef<C: BatchColumns>: BatchRef<C, ConcurrencyMode = Self::ConcurrencyMode>;
         /// todo
         type StoredReferenceModel<C: BatchColumns>: StoredReferenceModel<
-            C,
-            ConcurrencyMode = Self::ConcurrencyMode,
-            Pod5ContextHandle = StoredPod5ContextHandle<Self::ConcurrencyMode>,
-            BatchRef<C> = <Self::BatchRef<C> as BatchRef<C>>::StoredBatchRef,
-        >;
+                C,
+                ConcurrencyMode = Self::ConcurrencyMode,
+                Pod5ContextHandle = StoredPod5ContextHandle<Self::ConcurrencyMode>,
+                BatchRef<C> = <Self::BatchRef<C> as BatchRef<C>>::StoredBatchRef,
+            >;
     }
 
     /// todo
-    pub trait InitialReferenceModel<C: BatchColumns>: ReferenceModel<BatchRef<C>: InitialBatchRef<C>> {}
+    pub trait InitialReferenceModel<C: BatchColumns>:
+        ReferenceModel<BatchRef<C>: InitialBatchRef<C>>
+    {
+    }
 
     /// todo
-    pub trait StoredReferenceModel<C: BatchColumns>: ReferenceModel<BatchRef<C>: StoredBatchRef<C>, StoredReferenceModel<C> = Self> {}
+    pub trait StoredReferenceModel<C: BatchColumns>:
+        ReferenceModel<BatchRef<C>: StoredBatchRef<C>, StoredReferenceModel<C> = Self>
+    {
+    }
 
     /// todo
     pub struct RcModel;
@@ -606,7 +625,8 @@ mod internal {
         type InitialReferenceModel<C: BatchColumns>: InitialReferenceModel<C, ConcurrencyMode = Self>;
 
         /// todo
-        type RefCounted<T>: RefCounted<Self, T, WeakRefCounted = Self::WeakRefCounted<T>> + Deref<Target = T>;
+        type RefCounted<T>: RefCounted<Self, T, WeakRefCounted = Self::WeakRefCounted<T>>
+            + Deref<Target = T>;
 
         /// todo
         type WeakRefCounted<T>: WeakRefCounted<Self, T, RefCounted = Self::RefCounted<T>>;
@@ -615,9 +635,11 @@ mod internal {
         type Tracker<C: BatchColumns>: BatchRefTracker<Self, C>;
     }
 
-    pub type BatchRefOf<M: ConcurrencyMode, C: BatchColumns> = <M::InitialReferenceModel<C> as ReferenceModel>::BatchRef<C>;
+    pub type BatchRefOf<M: ConcurrencyMode, C: BatchColumns> =
+        <M::InitialReferenceModel<C> as ReferenceModel>::BatchRef<C>;
     pub type ErrorRefOf<M: ConcurrencyMode, C: BatchColumns> = <<M::InitialReferenceModel<C> as ReferenceModel>::BatchRef<C> as InitialBatchRef<C>>::ErrorRef;
-    pub type Pod5ContextHandleOf<M: ConcurrencyMode, C: BatchColumns> = <M::InitialReferenceModel<C> as ReferenceModel>::Pod5ContextHandle;
+    pub type Pod5ContextHandleOf<M: ConcurrencyMode, C: BatchColumns> =
+        <M::InitialReferenceModel<C> as ReferenceModel>::Pod5ContextHandle;
 
     /// todo
     pub struct Local;
@@ -644,67 +666,39 @@ mod internal {
     }
 }
 
-use std::error::Error;
-use std::fmt;
-use std::fmt::{Display, Formatter};
-use std::fs::File;
-use std::path::Path;
+#[cfg(feature = "backend")]
+pub use self::internal::{
+    ArcBatchRef, Atomic, BatchRef, BatchRefOf, ConcurrencyMode, ErrorRefOf, GuardBatchRef,
+    GuardErrorRef, InitialBatchRef, Local, Pod5ContextHandleOf, RcBatchRef, RcErrorRef,
+    ReferenceModel,
+};
+use crate::file::distribution::BatchRegistry;
 use crate::file::{
     Pod5,
     container::{self, ContainerError},
     pod5::Pod5Contract,
     table::{ReadTable, RunInfoTable, SignalTable, TableError},
 };
-use crate::file::distribution::BatchRegistry;
 use crate::io::decoder::SignalDecoder;
 use crate::io::mmap::Mmap;
 use crate::record::batch::TableName;
-#[cfg(feature = "backend")]
-pub use self::internal::{
-    ArcBatchRef,
-    Atomic,
-    BatchRef,
-    ConcurrencyMode,
-    RcBatchRef,
-    RcErrorRef,
-    GuardBatchRef,
-    GuardErrorRef,
-    InitialBatchRef,
-    Local,
-    ReferenceModel,
-    BatchRefOf,
-    ErrorRefOf,
-    Pod5ContextHandleOf,
-};
+use std::error::Error;
+use std::fmt;
+use std::fmt::{Display, Formatter};
+use std::fs::File;
+use std::path::Path;
 
 #[cfg(not(feature = "backend"))]
 pub(crate) use self::internal::{
-    ArcBatchRef,
-    Atomic,
-    BatchRef,
-    ConcurrencyMode,
-    RcBatchRef,
-    RcErrorRef,
-    GuardBatchRef,
-    GuardErrorRef,
-    InitialBatchRef,
-    Local,
+    ArcBatchRef, ArcModel, Atomic, BatchRef, BatchRefOf, ConcurrencyMode, ErrorRefOf,
+    GuardBatchRef, GuardErrorRef, GuardModel, InitialBatchRef, Local, Pod5Context,
+    Pod5ContextHandle, Pod5ContextHandleOf, RcBatchRef, RcErrorRef, RcModel, RefCounted,
     ReferenceModel,
-    RcModel,
-    ArcModel,
-    GuardModel,
-    BatchRefOf,
-    ErrorRefOf,
-    Pod5ContextHandleOf,
-    Pod5ContextHandle,
-    RefCounted,
-    Pod5Context,
 };
 
+pub(crate) use self::internal::WeakRefCounted;
 #[cfg(feature = "backend")]
 pub(crate) use self::internal::{Pod5Context, Pod5ContextHandle, RefCounted};
-pub(crate) use self::internal::WeakRefCounted;
-
 
 #[must_use]
 #[repr(transparent)]
@@ -715,7 +709,6 @@ pub(crate) use self::internal::WeakRefCounted;
 pub struct PageOffset(usize);
 
 impl PageOffset {
-
     /// Creates a `PageOffset` without validating the provided offset.
     ///
     /// The caller must ensure that `offset` is aligned to the page size used by the
@@ -768,7 +761,10 @@ impl PageSize {
             page_size.is_power_of_two(),
             "page size ({page_size}) must be a power of two"
         );
-        assert_ne!(page_size, 0, "page size ({page_size}) must be a non-zero value");
+        assert_ne!(
+            page_size, 0,
+            "page size ({page_size}) must be a non-zero value"
+        );
         Self(page_size)
     }
 
@@ -794,12 +790,18 @@ impl PageSize {
     /// # Panics
     ///
     /// The total range covered by the pages must not overflow usize.
-    pub fn iter_pages(&self, start: PageOffset, page_count: usize) -> (impl Iterator<Item = PageOffset>, PageOffset) {
+    pub fn iter_pages(
+        &self,
+        start: PageOffset,
+        page_count: usize,
+    ) -> (impl Iterator<Item = PageOffset>, PageOffset) {
         let start = start.as_inner();
         let page_size = self.0;
-        let offset = page_count.checked_mul(page_size)
+        let offset = page_count
+            .checked_mul(page_size)
             .unwrap_or_else(|| panic!("page offset overflowed ({} * {})", page_count, page_size));
-        let end = start.checked_add(offset)
+        let end = start
+            .checked_add(offset)
             .unwrap_or_else(|| panic!("page range overflowed ({} + {})", start, offset));
         let iter = (0..page_count).map(move |page_count| {
             let offset = start + page_count * page_size;
@@ -820,7 +822,8 @@ impl PageSize {
         if length == 0 {
             return 0;
         }
-        let raw_end = start.checked_add(length)
+        let raw_end = start
+            .checked_add(length)
             .unwrap_or_else(|| panic!("page range overflowed ({} + {})", start, length));
         let start = self.align_down(start);
         let end = self.align_up(raw_end);
@@ -836,8 +839,16 @@ impl PageSize {
         if byte_range.length() == 0 {
             return 0;
         }
-        let raw_end = byte_range.start().checked_add(byte_range.length())
-            .unwrap_or_else(|| panic!("page range overflowed ({} + {})", byte_range.start(), byte_range.length()));
+        let raw_end = byte_range
+            .start()
+            .checked_add(byte_range.length())
+            .unwrap_or_else(|| {
+                panic!(
+                    "page range overflowed ({} + {})",
+                    byte_range.start(),
+                    byte_range.length()
+                )
+            });
         let start = self.align_down(byte_range.start());
         let end = self.align_down(raw_end);
         let span = end.as_inner() - start.as_inner();
@@ -851,43 +862,36 @@ impl PageSize {
 }
 
 #[cfg(unix)]
-use libc::{
-    sysconf,
-    _SC_PAGESIZE,
-};
+use libc::{_SC_PAGESIZE, sysconf};
 
 #[cfg(unix)]
 impl PageSize {
-
     /// Returns the operating system's memory page size on `Unix`
     /// systems, or PageSizeError if an issue is encountered.
     pub fn initialize() -> Result<Self, PageSizeError> {
         // Safety:
         // Page size is a core value which should be available
         // on all Unix systems, and if it isn't, the error is handled.
-        let raw_page_size = unsafe {
-            sysconf(_SC_PAGESIZE)
-        };
+        let raw_page_size = unsafe { sysconf(_SC_PAGESIZE) };
         if raw_page_size < 0 {
             Err(PageSizeError(format!("unknown error: {}", raw_page_size)))
         } else if raw_page_size == 0 {
             Err(PageSizeError("Page size found is invalid (0)".to_owned()))
         } else if !(raw_page_size as usize).is_power_of_two() {
-            Err(PageSizeError("Page size found is invalid (not 2^n)".to_owned()))
+            Err(PageSizeError(
+                "Page size found is invalid (not 2^n)".to_owned(),
+            ))
         } else {
             Ok(Self(raw_page_size as usize))
         }
     }
 }
 
-#[cfg(windows)]
-use windows_sys::Win32::System::SystemInformation::{
-    GetSystemInfo,
-    SYSTEM_INFO,
-};
 use crate::file::distribution::Capacity;
 use crate::io::mmap::ByteRange;
 use crate::record::batch::BatchIndex;
+#[cfg(windows)]
+use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 
 #[cfg(windows)]
 impl PageSize {
@@ -907,7 +911,9 @@ impl PageSize {
         if page_size == 0 {
             Err(PageSizeError("Page size found is invalid (0)".to_owned()))
         } else if !(page_size).is_power_of_two() {
-            Err(PageSizeError("Page size found is invalid (not 2^n)".to_owned()))
+            Err(PageSizeError(
+                "Page size found is invalid (not 2^n)".to_owned(),
+            ))
         } else {
             Ok(Self(page_size))
         }
@@ -921,7 +927,9 @@ impl PageSize {
     /// [`custom()`](PageSize::custom) must be used instead.
     pub fn initialize() -> Result<Self, PageSizeError> {
         // On non-Unix/Windows systems, the unsafe custom page size **must** be used.
-        Err(PageSizeError("Page size cannot be found, must use custom size.".to_owned()))
+        Err(PageSizeError(
+            "Page size cannot be found, must use custom size.".to_owned(),
+        ))
     }
 }
 
@@ -938,8 +946,14 @@ pub enum HintThresholdError {
 impl Display for HintThresholdError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OverFlow => write!(f, "HintThreshold overflow: attempted new with threshold above max"),
-            Self::UnderFlow => write!(f, "HintThreshold underflow: attempted new with threshold under min"),
+            Self::OverFlow => write!(
+                f,
+                "HintThreshold overflow: attempted new with threshold above max"
+            ),
+            Self::UnderFlow => write!(
+                f,
+                "HintThreshold underflow: attempted new with threshold under min"
+            ),
         }
     }
 }
@@ -966,10 +980,10 @@ impl HintThreshold {
     /// if `threshold` exceeds [`MAX`](Capacity::MAX) or is `0`.
     pub fn new(threshold: u64) -> Result<Self, HintThresholdError> {
         if threshold > Self::MAX {
-            return Err(HintThresholdError::OverFlow)
+            return Err(HintThresholdError::OverFlow);
         }
         if threshold < Self::MIN {
-            return Err(HintThresholdError::UnderFlow)
+            return Err(HintThresholdError::UnderFlow);
         }
         Ok(Self(threshold))
     }
@@ -1012,7 +1026,6 @@ impl Display for HintLookaheadError {
 
 impl Error for HintLookaheadError {}
 
-
 /// todo
 #[derive(Debug, Copy, Clone)]
 pub struct HintLookahead(u32);
@@ -1031,11 +1044,18 @@ impl HintLookahead {
         (0..self.0).map(|i| i.into()).collect()
     }
 
-    pub(crate) fn bounded_initial_batch_indexes(&self, count: usize) -> impl Iterator<Item = BatchIndex> {
+    pub(crate) fn bounded_initial_batch_indexes(
+        &self,
+        count: usize,
+    ) -> impl Iterator<Item = BatchIndex> {
         (0..self.0).take(count).map(BatchIndex::new)
     }
 
-    pub(crate) fn checked_next_batch_index(&self, index: BatchIndex, count: usize) -> Option<BatchIndex> {
+    pub(crate) fn checked_next_batch_index(
+        &self,
+        index: BatchIndex,
+        count: usize,
+    ) -> Option<BatchIndex> {
         let next = index.value().checked_add(self.0)?;
         (usize::try_from(next).ok()? < count).then(|| BatchIndex::new(next))
     }
@@ -1122,15 +1142,21 @@ impl ReaderBuilder {
         let layout = container::parse(&mmap).map_err(OpenError::Container)?;
 
         let table_error = |table| move |source| OpenError::Table { table, source };
-        let (run_info_table, run_info_metadata) =
-            RunInfoTable::new(mmap.clone(), layout.run_info).map_err(table_error(TableName::RunInfo))?;
+        let (run_info_table, run_info_metadata) = RunInfoTable::new(mmap.clone(), layout.run_info)
+            .map_err(table_error(TableName::RunInfo))?;
         let (read_table, read_metadata) =
             ReadTable::new(mmap.clone(), layout.read).map_err(table_error(TableName::Read))?;
-        let (signal_table, signal_metadata) =
-            SignalTable::new(mmap.clone(), layout.signal).map_err(table_error(TableName::Signal))?;
-        for (table, metadata) in [(TableName::Read, &read_metadata), (TableName::Signal, &signal_metadata)] {
+        let (signal_table, signal_metadata) = SignalTable::new(mmap.clone(), layout.signal)
+            .map_err(table_error(TableName::Signal))?;
+        for (table, metadata) in [
+            (TableName::Read, &read_metadata),
+            (TableName::Signal, &signal_metadata),
+        ] {
             if let Err(error) = run_info_metadata.check(metadata) {
-                return Err(OpenError::MetadataMismatch { table, detail: error.to_string() });
+                return Err(OpenError::MetadataMismatch {
+                    table,
+                    detail: error.to_string(),
+                });
             }
         }
         if run_info_metadata.file_identifier() != layout.file_identifier {
@@ -1149,10 +1175,7 @@ impl ReaderBuilder {
             mmap,
         ));
         let batch_registry = BatchRegistry::new(pod5.clone());
-        let context = M::RefCounted::new(Pod5Context::new(
-            batch_registry,
-            SignalDecoder::new(0),
-        ));
+        let context = M::RefCounted::new(Pod5Context::new(batch_registry, SignalDecoder::new(0)));
         let (_, weak_context) = context.clone().downgrade();
         pod5.run_info_table().set_context(weak_context.clone());
         pod5.read_table().set_context(weak_context.clone());
@@ -1178,7 +1201,10 @@ pub enum OpenError {
     /// The POD5 container framing or footer is invalid.
     Container(ContainerError),
     /// An embedded table is invalid.
-    Table { table: TableName, source: TableError },
+    Table {
+        table: TableName,
+        source: TableError,
+    },
     /// An embedded table's metadata disagrees with the others or the footer.
     MetadataMismatch { table: TableName, detail: String },
 }
@@ -1190,7 +1216,9 @@ impl Display for OpenError {
             Self::PageSize(error) => write!(f, "page size error: {error}"),
             Self::Container(error) => write!(f, "invalid POD5 container: {error}"),
             Self::Table { table, source } => write!(f, "invalid {table} table: {source}"),
-            Self::MetadataMismatch { table, detail } => write!(f, "{table} table metadata mismatch: {detail}"),
+            Self::MetadataMismatch { table, detail } => {
+                write!(f, "{table} table metadata mismatch: {detail}")
+            }
         }
     }
 }
@@ -1286,18 +1314,23 @@ mod lookahead_tests {
             assert_eq!(batch.as_record_batch().num_rows(), 3);
         }
 
-        assert!(reader
-            .context
-            .batch_registry()
-            .get_read_batch(BatchIndex::new(u32::MAX))
-            .is_err());
+        assert!(
+            reader
+                .context
+                .batch_registry()
+                .get_read_batch(BatchIndex::new(u32::MAX))
+                .is_err()
+        );
     }
 
     #[test]
     fn initial_prefetch_is_bounded_per_table() {
         let lookahead = HintLookahead::new(u32::MAX).unwrap();
         for count in [0, 1, 3] {
-            let indexes: Vec<_> = lookahead.bounded_initial_batch_indexes(count).map(|i| i.value()).collect();
+            let indexes: Vec<_> = lookahead
+                .bounded_initial_batch_indexes(count)
+                .map(|i| i.value())
+                .collect();
             assert_eq!(indexes, (0..count as u32).collect::<Vec<_>>());
         }
         let short = HintLookahead::new(2).unwrap();
@@ -1307,9 +1340,18 @@ mod lookahead_tests {
     #[test]
     fn next_prefetch_checks_end_and_overflow() {
         let lookahead = HintLookahead::new(2).unwrap();
-        assert_eq!(lookahead.checked_next_batch_index(BatchIndex::new(0), 3), Some(BatchIndex::new(2)));
-        assert_eq!(lookahead.checked_next_batch_index(BatchIndex::new(0), 2), None);
-        assert_eq!(lookahead.checked_next_batch_index(BatchIndex::new(u32::MAX), usize::MAX), None);
+        assert_eq!(
+            lookahead.checked_next_batch_index(BatchIndex::new(0), 3),
+            Some(BatchIndex::new(2))
+        );
+        assert_eq!(
+            lookahead.checked_next_batch_index(BatchIndex::new(0), 2),
+            None
+        );
+        assert_eq!(
+            lookahead.checked_next_batch_index(BatchIndex::new(u32::MAX), usize::MAX),
+            None
+        );
     }
 
     #[test]
@@ -1325,7 +1367,9 @@ mod lookahead_tests {
     #[test]
     fn table_context_slots_do_not_create_a_strong_reference_cycle() {
         let weak_context = {
-            let reader = ReaderBuilder::new().open_local(fixture("real-vbz.pod5")).unwrap();
+            let reader = ReaderBuilder::new()
+                .open_local(fixture("real-vbz.pod5"))
+                .unwrap();
             let (_, weak_context) = reader.context.clone().downgrade();
             assert!(reader.signal_table().context().is_some());
             weak_context

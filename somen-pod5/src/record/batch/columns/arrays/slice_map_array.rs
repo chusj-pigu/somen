@@ -1,18 +1,10 @@
 // standard
 
 // third party
-use arrow::array::{
-        Array,
-        ArrayRef,
-        MapArray,
-        StringArray,
-    };
+use arrow::array::{Array, ArrayRef, MapArray, StringArray};
 // local
-use crate::file::{
-    BatchRowIndex,
-    IndexOutOfBounds,
-};
 use crate::file::schema::SchemaError;
+use crate::file::{BatchRowIndex, IndexOutOfBounds};
 // local
 use crate::record::batch::columns::arrays::{FieldType, TryFromArrayRef};
 use crate::record::batch::internal::arrays::Indexable;
@@ -30,13 +22,17 @@ pub struct SliceMapArray {
     /// The downcasted keys array.
     keys_array: StringArray,
     /// The downcasted values array.
-    values_array: StringArray
+    values_array: StringArray,
 }
 
 impl SliceMapArray {
     /// Creates a new wrapper around an Arrow [`MapArray`], [`StringArray`] and [`StringArray`].
     #[inline]
-    pub fn from_raw_parts(wrapped_array: MapArray, keys_array: StringArray, values_array: StringArray) -> Self {
+    pub fn from_raw_parts(
+        wrapped_array: MapArray,
+        keys_array: StringArray,
+        values_array: StringArray,
+    ) -> Self {
         Self {
             wrapped_array,
             keys_array,
@@ -75,8 +71,9 @@ impl SliceMapArray {
         let start = offsets[index] as usize;
         let len = array.value_length(index) as usize;
 
-        let data = (start..start+len)
-            .map(|i| (self.keys_array.value(i), self.values_array.value(i))).collect();
+        let data = (start..start + len)
+            .map(|i| (self.keys_array.value(i), self.values_array.value(i)))
+            .collect();
         Ok(Some(FlatMap::new(data)))
     }
 }
@@ -111,8 +108,9 @@ impl Indexable for SliceMapArray {
         let start = offsets[index] as usize;
         let len = array.value_length(index) as usize;
 
-        let data = (start..start+len)
-            .map(|i| (self.keys_array.value(i), self.values_array.value(i))).collect();
+        let data = (start..start + len)
+            .map(|i| (self.keys_array.value(i), self.values_array.value(i)))
+            .collect();
         Ok(Some(FlatMap::new(data)))
     }
 }

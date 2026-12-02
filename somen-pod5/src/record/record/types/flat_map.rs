@@ -13,19 +13,14 @@ pub struct FlatMap<'a> {
 impl<'a> FlatMap<'a> {
     /// Creates a new `FlatMap` from a vector of key-value tuples.
     pub fn new(data: Vec<(&'a str, &'a str)>) -> Self {
-        Self {
-            data
-        }
+        Self { data }
     }
 
     /// Returns the value corresponding to the supplied key.
     ///
     /// If multiple identical keys exist, this returns the value of the first matching pair.
     pub fn get(&self, key: &str) -> Option<&'a str> {
-        self.data
-            .iter()
-            .find(|(a, _)| *a == key)
-            .map(|(_, b)| *b)
+        self.data.iter().find(|(a, _)| *a == key).map(|(_, b)| *b)
     }
 
     /// Returns `true` if at least one matching key exists.

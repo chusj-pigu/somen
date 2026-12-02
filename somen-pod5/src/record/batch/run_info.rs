@@ -3,10 +3,7 @@
 // third party
 
 // local
-use crate::io::reader::{
-    Atomic,
-    Local,
-};
+use crate::io::reader::{Atomic, Local};
 
 pub(crate) mod internal {
     // standard
@@ -15,22 +12,14 @@ pub(crate) mod internal {
 
     // local
     use crate::{
-        file::{
-            FileRowIndex,
-            IndexOutOfBounds,
-            RowCount,
-        },
-        io::reader::{
-            BatchRefOf,
-            ConcurrencyMode,
-            Pod5ContextHandleOf,
-        },
+        file::{FileRowIndex, IndexOutOfBounds, RowCount},
+        io::reader::{BatchRefOf, ConcurrencyMode, Pod5ContextHandleOf},
         record::{
+            RunInfoRecord,
             batch::columns::RunInfoColumns,
             internal::contracts::RunInfoRecordContract,
-            iter::{RunInfoIterContract, RunInfoIter},
-            RunInfoRecord,
-        }
+            iter::{RunInfoIter, RunInfoIterContract},
+        },
     };
     // local
 
@@ -49,7 +38,10 @@ pub(crate) mod internal {
         ///
         /// Returns [`IndexOutOfBounds`] if `global_row` points outside the
         /// current batch's boundaries.
-        fn single_row(&self, global_row: FileRowIndex) -> Result<Self::RunInfoRecord, IndexOutOfBounds>;
+        fn single_row(
+            &self,
+            global_row: FileRowIndex,
+        ) -> Result<Self::RunInfoRecord, IndexOutOfBounds>;
 
         /// Returns a variant of a [`RunInfoIter`](Self::RunInfoIter) of the records in this batch.
         fn records(&self) -> Self::RunInfoIter;
@@ -79,7 +71,11 @@ pub(crate) mod internal {
             start: FileRowIndex,
             context: Pod5ContextHandleOf<M, RunInfoColumns>,
         ) -> Self {
-            Self { batch_ref, start, context }
+            Self {
+                batch_ref,
+                start,
+                context,
+            }
         }
     }
 
@@ -87,13 +83,21 @@ pub(crate) mod internal {
         type RunInfoRecord = RunInfoRecord<M::InitialReferenceModel<RunInfoColumns>>;
         type RunInfoIter = RunInfoIter<M>;
 
-        fn single_row(&self, global_row: FileRowIndex) -> Result<Self::RunInfoRecord, IndexOutOfBounds> {
+        fn single_row(
+            &self,
+            global_row: FileRowIndex,
+        ) -> Result<Self::RunInfoRecord, IndexOutOfBounds> {
             let row_count = RowCount::new(self.batch_ref.as_record_batch().num_rows() as u64);
-            let local = global_row.in_range(self.start, row_count)
+            let local = global_row
+                .in_range(self.start, row_count)
                 .filter(|in_range| *in_range)
                 .and_then(|_| global_row.local(self.start))
                 .ok_or(IndexOutOfBounds(global_row.value()))?;
-            Ok(RunInfoRecord::new(self.batch_ref.clone(), local, self.context.clone()))
+            Ok(RunInfoRecord::new(
+                self.batch_ref.clone(),
+                local,
+                self.context.clone(),
+            ))
         }
 
         fn records(&self) -> Self::RunInfoIter {
@@ -102,10 +106,22 @@ pub(crate) mod internal {
     }
 }
 
-#[cfg_attr(feature = "backend", doc = "The single-threaded variant of the [`RunInfoBatch`](internal::RunInfoBatchCore) generic.")]
-#[cfg_attr(not(feature = "backend"), doc = "The single-threaded variant of a `RunInfoBatch`.")]
+#[cfg_attr(
+    feature = "backend",
+    doc = "The single-threaded variant of the [`RunInfoBatch`](internal::RunInfoBatchCore) generic."
+)]
+#[cfg_attr(
+    not(feature = "backend"),
+    doc = "The single-threaded variant of a `RunInfoBatch`."
+)]
 pub type RunInfoBatch = internal::RunInfoBatchCore<Local>;
 
-#[cfg_attr(feature = "backend", doc = "The concurrent variant of the [`RunInfoBatch`](internal::RunInfoBatchCore) generic.")]
-#[cfg_attr(not(feature = "backend"), doc = "The concurrent variant of a `RunInfoBatch`.")]
+#[cfg_attr(
+    feature = "backend",
+    doc = "The concurrent variant of the [`RunInfoBatch`](internal::RunInfoBatchCore) generic."
+)]
+#[cfg_attr(
+    not(feature = "backend"),
+    doc = "The concurrent variant of a `RunInfoBatch`."
+)]
 pub type ConcurrentRunInfoBatch = internal::RunInfoBatchCore<Atomic>;

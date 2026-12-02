@@ -12,26 +12,17 @@
 //! Each table is divided into batches, which contain groups of records. Batches
 //! provide the unit of access for efficient reading and memory management.
 
-pub mod table;
 pub(crate) mod container;
-pub(crate) mod pod5;
-mod run;
-mod row_index;
 pub(crate) mod distribution;
+pub(crate) mod pod5;
+mod row_index;
+mod run;
 pub mod schema;
+pub mod table;
 
-pub use self::{
-    container::ContainerError,
-    pod5::*,
-    row_index::*,
-    run::*
-};
-
+pub use self::{container::ContainerError, pod5::*, row_index::*, run::*};
 
 #[cfg(feature = "backend")]
 pub mod backend {
-    pub use self::super::{
-        pod5::Pod5Contract,
-        run::backend::*,
-    };
+    pub use self::super::{pod5::Pod5Contract, run::backend::*};
 }

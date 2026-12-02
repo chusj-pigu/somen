@@ -4,19 +4,11 @@
 use arrow::array::RecordBatch;
 // local
 use crate::{
-    file::schema::{
-        ColumnSchema,
-        RunInfoSchema,
-        RunInfoSchema::*,
-    },
-    record::batch::{
-        BatchError,
-        columns::arrays::*,
-        internal::BatchColumns,
-    }
+    file::schema::{ColumnSchema, RunInfoSchema, RunInfoSchema::*},
+    record::batch::{BatchError, columns::arrays::*, internal::BatchColumns},
 };
 
-/// The set of [`columns`](BatchColumns) for 
+/// The set of [`columns`](BatchColumns) for
 /// [`RunInfoBatchCore`](crate::record::batch::internal::RunInfoBatchCore).
 pub struct RunInfoColumns {
     acquisition_id: StringArray,
@@ -45,7 +37,10 @@ impl BatchColumns for RunInfoColumns {
     fn new(source: &RecordBatch) -> Result<Self, BatchError> {
         Ok(Self {
             acquisition_id: RunInfoSchema::try_from_array_ref(source, AcquisitionId)?,
-            acquisition_start_time: RunInfoSchema::try_from_array_ref(source, AcquisitionStartTime)?,
+            acquisition_start_time: RunInfoSchema::try_from_array_ref(
+                source,
+                AcquisitionStartTime,
+            )?,
             adc_max: RunInfoSchema::try_from_array_ref(source, AdcMax)?,
             adc_min: RunInfoSchema::try_from_array_ref(source, AdcMin)?,
             context_tags: RunInfoSchema::try_from_array_ref(source, ContextTags)?,
@@ -59,7 +54,10 @@ impl BatchColumns for RunInfoColumns {
             sample_rate: RunInfoSchema::try_from_array_ref(source, SampleRate)?,
             sequencing_kit: RunInfoSchema::try_from_array_ref(source, SequencingKit)?,
             sequencer_position: RunInfoSchema::try_from_array_ref(source, SequencerPosition)?,
-            sequencer_position_type: RunInfoSchema::try_from_array_ref(source, SequencerPositionType)?,
+            sequencer_position_type: RunInfoSchema::try_from_array_ref(
+                source,
+                SequencerPositionType,
+            )?,
             software: RunInfoSchema::try_from_array_ref(source, Software)?,
             system_name: RunInfoSchema::try_from_array_ref(source, SystemName)?,
             system_type: RunInfoSchema::try_from_array_ref(source, SystemType)?,

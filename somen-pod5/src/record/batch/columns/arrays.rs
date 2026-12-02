@@ -4,36 +4,21 @@
 //!
 //! Although `Arrays` are part of the public API, they primarily exists to support
 //! higher-level iteration and record access.
-//! 
+//!
 //! todo: review array module doc
 
 // standard
 use std::{
     error::Error,
-    fmt::{
-        self,
-        Display,
-        Formatter,
-    },
+    fmt::{self, Display, Formatter},
 };
 // third party
 use arrow::{
-    datatypes::{
-        DataType,
-        Field,
-        FieldRef,
-        Fields,
-        TimeUnit
-    },
     array::ArrayRef,
+    datatypes::{DataType, Field, FieldRef, Fields, TimeUnit},
 };
 // local
-use crate::file::{
-    BatchRowIndex,
-    IndexOutOfBounds,
-    schema::SchemaError,
-};
-
+use crate::file::{BatchRowIndex, IndexOutOfBounds, schema::SchemaError};
 
 mod index_list_array;
 mod large_dataset;
@@ -44,13 +29,8 @@ mod string_dictionary;
 mod uuid_array;
 
 pub use {
-    index_list_array::*,
-    large_dataset::*,
-    signal_list_array::*,
-    simple_arrays::*,
-    slice_map_array::*,
-    string_dictionary::*,
-    uuid_array::*,
+    index_list_array::*, large_dataset::*, signal_list_array::*, simple_arrays::*,
+    slice_map_array::*, string_dictionary::*, uuid_array::*,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,7 +94,7 @@ impl FieldType {
         if let DataType::Timestamp(TimeUnit::Millisecond, _) = &actual {
             Ok(())
         } else {
-            Err(SchemaError::DownCastFailure{
+            Err(SchemaError::DownCastFailure {
                 expected: DataType::Timestamp(TimeUnit::Millisecond, None),
                 actual: actual.clone(),
             })
@@ -123,15 +103,12 @@ impl FieldType {
 
     fn list(actual: &DataType) -> Result<(), SchemaError> {
         if let DataType::List(field_ref) = &actual
-            && *field_ref.data_type() == DataType::UInt64 {
-                return Ok(());
-            }
+            && *field_ref.data_type() == DataType::UInt64
+        {
+            return Ok(());
+        }
 
-        let expected = DataType::List(FieldRef::new(Field::new(
-            "item",
-            DataType::UInt64,
-            false,
-        )));
+        let expected = DataType::List(FieldRef::new(Field::new("item", DataType::UInt64, false)));
 
         Err(SchemaError::DownCastFailure {
             expected,
@@ -141,15 +118,12 @@ impl FieldType {
 
     fn large_list(actual: &DataType) -> Result<(), SchemaError> {
         if let DataType::LargeList(field_ref) = &actual
-            && *field_ref.data_type() == DataType::Int16 {
-                return Ok(());
-            }
+            && *field_ref.data_type() == DataType::Int16
+        {
+            return Ok(());
+        }
 
-        let expected = DataType::List(FieldRef::new(Field::new(
-            "item",
-            DataType::Int16,
-            false,
-        )));
+        let expected = DataType::List(FieldRef::new(Field::new("item", DataType::Int16, false)));
 
         Err(SchemaError::DownCastFailure {
             expected,
@@ -160,11 +134,12 @@ impl FieldType {
     fn map(actual: &DataType) -> Result<(), SchemaError> {
         if let DataType::Map(field_ref, _) = &actual
             && let DataType::Struct(fields) = field_ref.data_type()
-                && fields.len() == 2
-                    && *fields[0].data_type() == DataType::Utf8
-                    && *fields[1].data_type() == DataType::Utf8 {
-                    return Ok(());
-                }
+            && fields.len() == 2
+            && *fields[0].data_type() == DataType::Utf8
+            && *fields[1].data_type() == DataType::Utf8
+        {
+            return Ok(());
+        }
 
         let expected = DataType::Map(
             FieldRef::new(Field::new(
@@ -188,7 +163,9 @@ impl FieldType {
         let key_type = if let DataType::Dictionary(key_type, value_type) = actual {
             if **value_type == DataType::Utf8 {
                 match **key_type {
-                    DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => return Ok(()),
+                    DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => {
+                        return Ok(());
+                    }
                     _ => {}
                 }
             }
@@ -244,13 +221,17 @@ impl FieldType {
 pub trait TryFromArrayRef {
     /// Attempts to create a new `TryFromArrayRef` from an Arrow [`ArrayRef`],
     /// returning [`DownCastFailure`] otherwise.
-    fn try_from_array_ref(array_ref: &ArrayRef) -> Result<Self, SchemaError> where Self: Sized;
+    fn try_from_array_ref(array_ref: &ArrayRef) -> Result<Self, SchemaError>
+    where
+        Self: Sized;
 }
 
 /// todo
 pub trait Indexable {
     /// todo
-    type Value<'a> where Self: 'a;
+    type Value<'a>
+    where
+        Self: 'a;
 
     /// Returns the value stored at the given batch row.
     ///
@@ -259,5 +240,8 @@ pub trait Indexable {
     /// # Errors
     ///
     /// Returns an error if the row index is out of bounds.
-    fn index<'a>(&'a self, index: BatchRowIndex) -> Result<Option<Self::Value<'a>>, IndexOutOfBounds>;
+    fn index<'a>(
+        &'a self,
+        index: BatchRowIndex,
+    ) -> Result<Option<Self::Value<'a>>, IndexOutOfBounds>;
 }

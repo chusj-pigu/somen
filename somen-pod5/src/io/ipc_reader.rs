@@ -2,7 +2,7 @@
 use std::{
     error::Error,
     fmt::{self, Display, Formatter},
-    panic::{catch_unwind, AssertUnwindSafe},
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::Arc,
 };
 // third party
@@ -341,23 +341,14 @@ fn validate_schema(schema: arrow::ipc::Schema<'_>) -> Result<(), IPCReaderError>
                     Type::List
                         if child
                             .type_as_int()
-                            .is_some_and(|i| i.bitWidth() == 64 && !i.is_signed()) =>
-                    {
-                        
-                    }
+                            .is_some_and(|i| i.bitWidth() == 64 && !i.is_signed()) => {}
                     Type::LargeList
                         if child
                             .type_as_int()
-                            .is_some_and(|i| i.bitWidth() == 16 && i.is_signed()) =>
-                    {
-                        
-                    }
+                            .is_some_and(|i| i.bitWidth() == 16 && i.is_signed()) => {}
                     Type::Map
                         if child.type_type() == Type::Struct_
-                            && child.children().is_some_and(|c| c.len() == 2) =>
-                    {
-                        
-                    }
+                            && child.children().is_some_and(|c| c.len() == 2) => {}
                     _ => return Err(invalid()),
                 }
                 field(child, depth + 1)?;
@@ -589,9 +580,9 @@ impl IPCReader {
             IPCReaderError::ParseError("expected record batch header".to_string())
         })?;
         reject_compression(batch)?;
-        let body_len = block_len.checked_sub(metadata_len).ok_or_else(|| {
-            IPCReaderError::ParseError("invalid IPC block range".to_string())
-        })?;
+        let body_len = block_len
+            .checked_sub(metadata_len)
+            .ok_or_else(|| IPCReaderError::ParseError("invalid IPC block range".to_string()))?;
         validate_batch_buffers(batch, body_len)?;
         let data = self.buffer.slice_with_length(start, block_len);
         match catch_unwind(AssertUnwindSafe(|| {
@@ -855,8 +846,16 @@ mod tests {
                 parse_fixture(
                     concat!("version-v", $v),
                     include_bytes!(concat!("../../tests/fixtures/version-v", $v, "-read.arrow")),
-                    include_bytes!(concat!("../../tests/fixtures/version-v", $v, "-signal.arrow")),
-                    include_bytes!(concat!("../../tests/fixtures/version-v", $v, "-run_info.arrow")),
+                    include_bytes!(concat!(
+                        "../../tests/fixtures/version-v",
+                        $v,
+                        "-signal.arrow"
+                    )),
+                    include_bytes!(concat!(
+                        "../../tests/fixtures/version-v",
+                        $v,
+                        "-run_info.arrow"
+                    )),
                 )
             };
         }
@@ -931,12 +930,26 @@ mod tests {
         let (reader, _, _) = IPCReader::new(Buffer::from(read.to_vec())).unwrap();
         assert_eq!(reader.num_batches(), 3);
         let lookup = reader.get_batch_index_lookup().unwrap();
-        assert_eq!(lookup.search(crate::file::FileRowIndex::new(0)), Some(BatchIndex::new(0)));
-        assert_eq!(lookup.search(crate::file::FileRowIndex::new(2)), Some(BatchIndex::new(1)));
-        assert_eq!(lookup.search(crate::file::FileRowIndex::new(4)), Some(BatchIndex::new(2)));
+        assert_eq!(
+            lookup.search(crate::file::FileRowIndex::new(0)),
+            Some(BatchIndex::new(0))
+        );
+        assert_eq!(
+            lookup.search(crate::file::FileRowIndex::new(2)),
+            Some(BatchIndex::new(1))
+        );
+        assert_eq!(
+            lookup.search(crate::file::FileRowIndex::new(4)),
+            Some(BatchIndex::new(2))
+        );
         assert_eq!(lookup.search(crate::file::FileRowIndex::new(5)), None);
         let total_rows: u32 = (0..reader.num_batches())
-            .map(|b| reader.get_batch(BatchIndex::new(b as u32)).unwrap().num_rows() as u32)
+            .map(|b| {
+                reader
+                    .get_batch(BatchIndex::new(b as u32))
+                    .unwrap()
+                    .num_rows() as u32
+            })
             .sum();
         assert_eq!(total_rows, 5);
 

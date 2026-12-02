@@ -1,16 +1,11 @@
 // standard
 use std::{
-    fmt::{
-        Display,
-        Formatter,
-        Result,
-    },
     error::Error,
+    fmt::{Display, Formatter, Result},
 };
 // third party
 
 // local
-
 
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -27,12 +22,7 @@ impl FileRowIndex {
     pub fn from_slice(values: &[u64]) -> &[Self] {
         // Safety:
         // Layout is identical and ReadIterIndex has no invariants
-        unsafe {
-            std::slice::from_raw_parts(
-                values.as_ptr() as *const Self,
-                values.len()
-            )
-        }
+        unsafe { std::slice::from_raw_parts(values.as_ptr() as *const Self, values.len()) }
     }
 
     /// Returns the value of the `FileRowIndex`.
@@ -140,7 +130,7 @@ impl From<RowCount> for usize {
     }
 }
 
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 /// An error where the user passes in an index which is too big.
 pub struct IndexOutOfBounds(pub u64);
 
@@ -170,8 +160,17 @@ mod tests {
         assert_eq!(before.local(start), None);
         assert_eq!(before.in_range(start, RowCount::new(4)), None);
         assert_eq!(start.count_rows(start), Some(RowCount::new(0)));
-        assert_eq!(FileRowIndex::new(13).local(start), Some(BatchRowIndex::new(3)));
-        assert_eq!(FileRowIndex::new(14).in_range(start, RowCount::new(4)), Some(false));
-        assert_eq!(FileRowIndex::new(u64::from(u32::MAX) + 11).local(start), None);
+        assert_eq!(
+            FileRowIndex::new(13).local(start),
+            Some(BatchRowIndex::new(3))
+        );
+        assert_eq!(
+            FileRowIndex::new(14).in_range(start, RowCount::new(4)),
+            Some(false)
+        );
+        assert_eq!(
+            FileRowIndex::new(u64::from(u32::MAX) + 11).local(start),
+            None
+        );
     }
 }

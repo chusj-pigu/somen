@@ -3,50 +3,33 @@ use std::sync::OnceLock;
 
 // third party
 // local
-use crate::{
-    io::{
-        reader::{
-            BatchRefOf,
-            RefCounted,
-            ConcurrencyMode,
-            InitialBatchRef,
-            Pod5Context,
-            Pod5ContextHandle,
-            ReferenceModel,
-            WeakRefCounted,
-        },
-        ipc_reader::{
-            IPCReader,
-            Metadata,
-        },
-        mmap::Mmap,
-    },
-    record::{
-        batch::{
-            BatchCore,
-            BatchError,
-            BatchIndex,
-            BatchIndexLookup,
-            BatchResult,
-            TableName,
-            columns::{
-                BatchColumns,
-                RunInfoColumns,
-            },
-        },
-        iter::{RunInfoTableIterContract, RunInfoTableIter},
-        Record
-    },
-    file::{
-        schema::{ColumnSchema, RunInfoSchema},
-        table::{TableAccessError, TableError},
-        FileRowIndex,
-    }
-};
-use std::sync::Arc;
 use crate::file::table::BatchProvider;
 use crate::io::mmap::ByteRange;
 use crate::record::RunInfoRecord;
+use crate::{
+    file::{
+        FileRowIndex,
+        schema::{ColumnSchema, RunInfoSchema},
+        table::{TableAccessError, TableError},
+    },
+    io::{
+        ipc_reader::{IPCReader, Metadata},
+        mmap::Mmap,
+        reader::{
+            BatchRefOf, ConcurrencyMode, InitialBatchRef, Pod5Context, Pod5ContextHandle,
+            RefCounted, ReferenceModel, WeakRefCounted,
+        },
+    },
+    record::{
+        Record,
+        batch::{
+            BatchCore, BatchError, BatchIndex, BatchIndexLookup, BatchResult, TableName,
+            columns::{BatchColumns, RunInfoColumns},
+        },
+        iter::{RunInfoTableIter, RunInfoTableIterContract},
+    },
+};
+use std::sync::Arc;
 
 /// todo
 pub trait RunInfoTableContract<M: ConcurrencyMode> {
@@ -94,7 +77,7 @@ impl<M: ConcurrencyMode> RunInfoTable<M> {
         table_range: ByteRange,
     ) -> Result<(Self, Metadata), TableError> {
         let buffer = Mmap::table_buffer(&mmap, table_range);
-        let (ipc_reader,schema,  metadata) = IPCReader::new(buffer)?;
+        let (ipc_reader, schema, metadata) = IPCReader::new(buffer)?;
         RunInfoSchema::validate_schema(schema)?;
         let batch_index_lookup = ipc_reader.get_batch_index_lookup()?;
         Ok((
@@ -105,7 +88,7 @@ impl<M: ConcurrencyMode> RunInfoTable<M> {
                 table_offset: table_range.start(),
                 context: OnceLock::new(),
             },
-            metadata
+            metadata,
         ))
     }
 
@@ -144,7 +127,9 @@ impl<M: ConcurrencyMode> RunInfoTable<M> {
 }
 
 impl<M: ConcurrencyMode> BatchProvider<M, RunInfoColumns> for RunInfoTable<M> {
-    fn num_batches(&self) -> usize { self.ipc_reader.num_batches() }
+    fn num_batches(&self) -> usize {
+        self.ipc_reader.num_batches()
+    }
     fn get_batch(&self, batch_index: BatchIndex) -> BatchResult<M, RunInfoColumns> {
         let batch = self.ipc_reader.get_batch(batch_index)?;
         BatchCore::new(batch, self.file_batch_range(batch_index), self.mmap.clone())
@@ -161,7 +146,10 @@ impl<M: ConcurrencyMode> RunInfoTableContract<M> for RunInfoTable<M> {
 
     fn iter(&self) -> Result<Self::Iter, TableAccessError> {
         let context = self.context().ok_or(TableAccessError::ContextUnavailable)?;
-        Ok(RunInfoTableIter::new(context, self.batch_index_lookup.clone()))
+        Ok(RunInfoTableIter::new(
+            context,
+            self.batch_index_lookup.clone(),
+        ))
     }
 
     fn record(&self, index: FileRowIndex) -> Result<Self::Record, TableAccessError> {
@@ -178,9 +166,11 @@ impl<M: ConcurrencyMode> RunInfoTableContract<M> for RunInfoTable<M> {
             .ok_or(TableAccessError::RowOutOfBounds(index))?;
         let batch = <Self as RunInfoTableContract<M>>::get_batch(self, batch_index)
             .map_err(TableAccessError::from)?;
-        let shared = <BatchRefOf<M, RunInfoColumns> as InitialBatchRef<RunInfoColumns>>::share(Ok(batch));
-        let source = <BatchRefOf<M, RunInfoColumns> as InitialBatchRef<RunInfoColumns>>::from_shared(shared)
-            .map_err(|_| TableAccessError::ReferenceConstruction)?;
+        let shared =
+            <BatchRefOf<M, RunInfoColumns> as InitialBatchRef<RunInfoColumns>>::share(Ok(batch));
+        let source =
+            <BatchRefOf<M, RunInfoColumns> as InitialBatchRef<RunInfoColumns>>::from_shared(shared)
+                .map_err(|_| TableAccessError::ReferenceConstruction)?;
         let context = self.context().ok_or(TableAccessError::ContextUnavailable)?;
         let context = <<M::InitialReferenceModel<RunInfoColumns> as ReferenceModel>::Pod5ContextHandle as Pod5ContextHandle<M>>::new(context);
         Ok(RunInfoRecord::new(source, row, context))
@@ -189,7 +179,7 @@ impl<M: ConcurrencyMode> RunInfoTableContract<M> for RunInfoTable<M> {
     fn find_batch(&self, row_index: FileRowIndex) -> BatchResult<M, RunInfoColumns> {
         let index = match self.batch_index_lookup.search(row_index) {
             Some(index) => index,
-            None => return Err(BatchError::OutOfBounds(row_index, TableName::RunInfo ))
+            None => return Err(BatchError::OutOfBounds(row_index, TableName::RunInfo)),
         };
         <Self as RunInfoTableContract<M>>::get_batch(self, index)
     }
@@ -202,21 +192,6 @@ impl<M: ConcurrencyMode> RunInfoTableContract<M> for RunInfoTable<M> {
         <Self as BatchProvider<M, RunInfoColumns>>::get_batch(self, batch_index)
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /*
 temp: figuring out if we can functionnally provide an iter of signal buffers.

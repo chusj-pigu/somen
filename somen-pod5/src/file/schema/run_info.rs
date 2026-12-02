@@ -3,10 +3,7 @@
 // third party
 
 // local
-use crate::{
-    file::schema::ColumnSchema,
-    record::batch::internal::arrays::FieldType
-};
+use crate::{file::schema::ColumnSchema, record::batch::internal::arrays::FieldType};
 
 /// todo
 #[derive(Debug, Copy, Clone)]

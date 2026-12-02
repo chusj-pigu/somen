@@ -3,46 +3,32 @@
 // standard
 use std::{
     error::Error,
-    fmt::{
-        self,
-        Display,
-        Formatter,
-        Debug
-    },
+    fmt::{self, Debug, Display, Formatter},
 };
 // third party
 
 // local
-use crate::{
-    file::schema::SchemaError,
-    io::{
-        ipc_reader::IPCReaderError,
-        reader::ConcurrencyMode
-    },
-    record::batch::internal::BatchColumns
-};
 use crate::io::mmap::ByteRange;
 use crate::{
-    record::batch::{BatchError, BatchIndex, BatchResult},
-    record::ReadError,
     file::FileRowIndex,
+    record::ReadError,
+    record::batch::{BatchError, BatchIndex, BatchResult},
+};
+use crate::{
+    file::schema::SchemaError,
+    io::{ipc_reader::IPCReaderError, reader::ConcurrencyMode},
+    record::batch::internal::BatchColumns,
 };
 
-mod run_info;
 mod read;
+mod run_info;
 mod signal;
 
-pub use self::{
-    run_info::RunInfoTable,
-    read::ReadTable,
-    signal::SignalTable,
-};
+pub use self::{read::ReadTable, run_info::RunInfoTable, signal::SignalTable};
 
 pub(crate) mod internal {
     pub use self::super::{
-        read::ReadTableContract,
-        run_info::RunInfoTableContract,
-        signal::SignalTableContract,
+        read::ReadTableContract, run_info::RunInfoTableContract, signal::SignalTableContract,
     };
 }
 
@@ -50,7 +36,6 @@ pub(crate) mod internal {
 pub mod backend {
     pub use super::internal::*;
 }
-
 
 #[derive(Debug)]
 /// Errors encountered while accessing batch data.
@@ -87,7 +72,9 @@ impl Display for TableAccessError {
             Self::Batch(error) => Display::fmt(error, f),
             Self::RowOutOfBounds(index) => write!(f, "row index {} out of bounds", index.value()),
             Self::ContextUnavailable => f.write_str("POD5 reader context is unavailable"),
-            Self::ReferenceConstruction => f.write_str("unable to construct a record batch reference"),
+            Self::ReferenceConstruction => {
+                f.write_str("unable to construct a record batch reference")
+            }
             Self::Read(error) => Display::fmt(error, f),
         }
     }
@@ -98,7 +85,9 @@ impl Error for TableAccessError {
         match self {
             Self::Batch(error) => Some(error),
             Self::Read(error) => Some(error),
-            Self::RowOutOfBounds(_) | Self::ContextUnavailable | Self::ReferenceConstruction => None,
+            Self::RowOutOfBounds(_) | Self::ContextUnavailable | Self::ReferenceConstruction => {
+                None
+            }
         }
     }
 }

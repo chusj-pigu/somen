@@ -1,29 +1,17 @@
 // standard
 use std::{
     fs::File,
-    sync::Arc,
     io::Error,
+    ops::Deref,
     panic::RefUnwindSafe,
     ptr::NonNull,
-    ops::Deref,
-    sync::mpsc::{
-        self,
-        Sender,
-        Receiver,
-    },
-    thread::{
-        spawn,
-        JoinHandle,
-
-    },
+    sync::Arc,
+    sync::mpsc::{self, Receiver, Sender},
+    thread::{JoinHandle, spawn},
 };
 // third party
 use arrow::buffer::Buffer;
-use memmap2::{
-    self,
-    Advice,
-    UncheckedAdvice,
-};
+use memmap2::{self, Advice, UncheckedAdvice};
 // local
 use crate::io::reader::{PageOffset, PageSize};
 
@@ -56,7 +44,7 @@ impl ByteRange {
 /// The operations which can be requested from the worker
 enum HintingOrder {
     /// Tells the worker to start prefaulting pages
-    Prefault{
+    Prefault {
         /// The start of the range of pages to prefault.
         start: PageOffset,
         /// The number of pages to prefault
@@ -65,7 +53,6 @@ enum HintingOrder {
     /// Tells the worker to stop the waiting loop
     Stop,
 }
-
 
 /// The receiver portion of the `Worker`, living on a separate thread.
 /// It prefaults pages following the [`Orders`](HintingOrder) of the [`WorkerHandle`].
@@ -89,9 +76,7 @@ impl Worker {
     fn new(mmap: &memmap2::Mmap, page_size: PageSize) -> Self {
         // Safety:
         // mmap.as_mut_ptr() is never null on successful map.
-        let ptr = unsafe {
-            NonNull::new_unchecked(mmap.as_ptr() as *mut u8)
-        };
+        let ptr = unsafe { NonNull::new_unchecked(mmap.as_ptr() as *mut u8) };
         let max_offset = mmap.len().saturating_sub(1);
         Self {
             ptr,
@@ -111,10 +96,11 @@ impl Worker {
     fn start(self, receiver: Receiver<HintingOrder>) -> impl FnOnce() + Send + 'static {
         move || {
             loop {
-                let order = receiver.recv()
+                let order = receiver
+                    .recv()
                     .expect("worker sender disconnected out of order");
                 match order {
-                    HintingOrder::Prefault{start,page_count} => {
+                    HintingOrder::Prefault { start, page_count } => {
                         self.prefault(start, page_count);
                     }
                     HintingOrder::Stop => {
@@ -140,7 +126,10 @@ impl Worker {
         let (page_offsets, _) = self.page_size.iter_pages(start, page_count);
         let last_page = start.as_inner() + self.page_size.page_length(page_count - 1);
         if last_page > self.max_offset {
-            panic!("prefault page {} exceeds maximum memory map offset {}", last_page, self.max_offset)
+            panic!(
+                "prefault page {} exceeds maximum memory map offset {}",
+                last_page, self.max_offset
+            )
         }
         for offset in page_offsets {
             // Safety:
@@ -148,9 +137,7 @@ impl Worker {
             // - ptr is a valid, aligned and readable pointer, since
             //   it is made from a mmap pointer and the offset.
             unsafe {
-                std::ptr::read_volatile(
-                    self.ptr.as_ptr().add(offset.as_inner())
-                );
+                std::ptr::read_volatile(self.ptr.as_ptr().add(offset.as_inner()));
             }
         }
     }
@@ -169,17 +156,13 @@ struct WorkerHandle {
     handle: Option<JoinHandle<()>>,
 }
 
-
 impl WorkerHandle {
     /// returns a new `WorkerHandle`.
     fn new(mmap: &memmap2::Mmap, page_size: PageSize) -> Self {
         let worker = Worker::new(mmap, page_size);
         let (sender, receiver) = mpsc::channel::<HintingOrder>();
         let handle = Some(spawn(worker.start(receiver)));
-        Self {
-            sender,
-            handle,
-        }
+        Self { sender, handle }
     }
 
     /// Tells the [`Worker`] to prefault the given range of pages.
@@ -189,7 +172,11 @@ impl WorkerHandle {
     /// If the `sender` of the channel is missing or
     /// if the WorkerHandle's thread exited
     fn prefault(&self, start: PageOffset, page_count: usize) {
-        if self.sender.send(HintingOrder::Prefault{start, page_count}).is_err() {
+        if self
+            .sender
+            .send(HintingOrder::Prefault { start, page_count })
+            .is_err()
+        {
             panic!("internal invariant violated: worker thread terminated unexpectedly");
         }
     }
@@ -249,7 +236,6 @@ pub(crate) struct Mmap {
 }
 
 impl Mmap {
-
     /// Returns a read-only memory map backed by a file.
     ///
     /// # Safety
@@ -267,12 +253,10 @@ impl Mmap {
     pub(crate) unsafe fn new(file: File, page_size: PageSize) -> Result<Arc<Self>, Error> {
         // Safety:
         // Safety of the operation is upheld by the user.
-        let mmap = unsafe {
-            memmap2::Mmap::map(&file)?
-        };
+        let mmap = unsafe { memmap2::Mmap::map(&file)? };
         let worker_handle = WorkerHandle::new(&mmap, page_size);
         let max_offset = mmap.len().saturating_sub(1);
-        Ok(Arc::new(Self{
+        Ok(Arc::new(Self {
             worker_handle,
             mmap,
             page_size,
@@ -301,7 +285,9 @@ impl Mmap {
         #[cfg(unix)]
         {
             // Purely advisory: a failure only loses the readahead hint.
-            let _ = self.mmap.advise_range(Advice::WillNeed, start_offset.as_inner(), page_length);
+            let _ = self
+                .mmap
+                .advise_range(Advice::WillNeed, start_offset.as_inner(), page_length);
         }
         self.worker_handle.prefault(start_offset, page_count);
     }
@@ -318,12 +304,17 @@ impl Mmap {
     /// Panics if `byte_range` does not lie within the mapping.
     fn clamped_pages(&self, byte_range: ByteRange) -> Option<(PageOffset, usize, usize)> {
         let len = self.mmap.len();
-        let end = byte_range.start().checked_add(byte_range.length())
+        let end = byte_range
+            .start()
+            .checked_add(byte_range.length())
             .filter(|&end| end <= len)
-            .unwrap_or_else(|| panic!(
-                "hint range ({} + {}) exceeds memory map length {len}",
-                byte_range.start(), byte_range.length(),
-            ));
+            .unwrap_or_else(|| {
+                panic!(
+                    "hint range ({} + {}) exceeds memory map length {len}",
+                    byte_range.start(),
+                    byte_range.length(),
+                )
+            });
         if byte_range.length() == 0 {
             return None;
         }
@@ -358,10 +349,22 @@ impl Mmap {
         let start_offset = page_size.align_down(byte_range.start());
         let page_count = page_size.reclaimable_pages_count(byte_range);
         let page_length = page_size.page_length(page_count);
-        let end_offset = start_offset.as_inner().checked_add(page_length)
-            .unwrap_or_else(|| panic!("page range overflowed ({} + {})", start_offset.as_inner(), page_length));
+        let end_offset = start_offset
+            .as_inner()
+            .checked_add(page_length)
+            .unwrap_or_else(|| {
+                panic!(
+                    "page range overflowed ({} + {})",
+                    start_offset.as_inner(),
+                    page_length
+                )
+            });
         if end_offset > self.mmap.len() {
-            panic!("hint offset {} exceeds memory map length {}", end_offset, self.mmap.len())
+            panic!(
+                "hint offset {} exceeds memory map length {}",
+                end_offset,
+                self.mmap.len()
+            )
         }
         if page_length == 0 {
             return;
@@ -374,7 +377,11 @@ impl Mmap {
         //   not create, invalidate, or relocate Rust references. Any future access
         //   through the mapping remains valid according to the mmap abstraction.
         unsafe {
-            self.mmap.unchecked_advise_range(UncheckedAdvice::DontNeed, start_offset.as_inner(), page_length);
+            self.mmap.unchecked_advise_range(
+                UncheckedAdvice::DontNeed,
+                start_offset.as_inner(),
+                page_length,
+            );
         }
     }
 
@@ -386,9 +393,14 @@ impl Mmap {
     /// Panics if the requested table range extends beyond the source buffer,
     /// or if `offset + length` overflows `usize`.
     pub(crate) fn table_buffer(source: &Arc<Self>, byte_range: ByteRange) -> Buffer {
-        let end_offset = byte_range.start().checked_add(byte_range.length())
+        let end_offset = byte_range
+            .start()
+            .checked_add(byte_range.length())
             .expect("Table range calculation overflowed usize");
-        assert!(end_offset <= source.mmap.len(), "Table range exceeds source buffer bounds");
+        assert!(
+            end_offset <= source.mmap.len(),
+            "Table range exceeds source buffer bounds"
+        );
 
         // Safety:
         // - offset is within bounds due to the checked_add and assert above.
@@ -396,7 +408,7 @@ impl Mmap {
         // - The `Arc<Self>` owner keeps the mmap alive for the liftime of the `Buffer`.
         unsafe {
             let ptr = source.mmap.as_ptr().add(byte_range.start());
-            let ptr= NonNull::new_unchecked(ptr as *mut u8);
+            let ptr = NonNull::new_unchecked(ptr as *mut u8);
             Buffer::from_custom_allocation(ptr, byte_range.length(), source.clone())
         }
     }
@@ -404,7 +416,9 @@ impl Mmap {
 
 impl std::fmt::Debug for Mmap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Mmap").field("len", &self.mmap.len()).finish_non_exhaustive()
+        f.debug_struct("Mmap")
+            .field("len", &self.mmap.len())
+            .finish_non_exhaustive()
     }
 }
 

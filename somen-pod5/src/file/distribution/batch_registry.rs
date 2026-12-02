@@ -3,37 +3,25 @@
 // third party
 
 // local
+use crate::file::table::BatchProvider;
 use crate::{
     file::{
+        Pod5,
         pod5::Pod5Contract,
         table::{
-            internal::{
-                ReadTableContract,
-                RunInfoTableContract,
-                SignalTableContract,
-            },
-            ReadTable,
-            RunInfoTable,
-        SignalTable,
+            ReadTable, RunInfoTable, SignalTable,
+            internal::{ReadTableContract, RunInfoTableContract, SignalTableContract},
         },
-        Pod5,
     },
     io::reader::{BatchRefOf, ConcurrencyMode, ErrorRefOf, InitialBatchRef},
     record::{
         batch::{
-            BatchIndex,
-            BatchResult,
-            internal::{
-                RunInfoColumns,
-                ReadColumns,
-                SignalColumns,
-                BatchColumns,
-            },
+            BatchIndex, BatchResult,
+            internal::{BatchColumns, ReadColumns, RunInfoColumns, SignalColumns},
         },
         iter::ReadTableIter,
     },
 };
-use crate::file::table::BatchProvider;
 
 /// todo
 pub(crate) struct BatchRegistry<M: ConcurrencyMode> {
@@ -50,16 +38,25 @@ impl<M: ConcurrencyMode> BatchRegistry<M> {
         let run_info_table = pod5.run_info_table().get_ipc_reader();
         let read_table = pod5.read_table().get_ipc_reader();
         let signal_table = pod5.signal_table().get_ipc_reader();
-        
-        for index in pod5.hint_lookahead().bounded_initial_batch_indexes(run_info_table.num_batches()) {
+
+        for index in pod5
+            .hint_lookahead()
+            .bounded_initial_batch_indexes(run_info_table.num_batches())
+        {
             let range = run_info_table.get_batch_range(index);
             pod5.mmap().will_need(range);
         }
-        for index in pod5.hint_lookahead().bounded_initial_batch_indexes(read_table.num_batches()) {
+        for index in pod5
+            .hint_lookahead()
+            .bounded_initial_batch_indexes(read_table.num_batches())
+        {
             let range = read_table.get_batch_range(index);
             pod5.mmap().will_need(range);
         }
-        for index in pod5.hint_lookahead().bounded_initial_batch_indexes(signal_table.num_batches()) {
+        for index in pod5
+            .hint_lookahead()
+            .bounded_initial_batch_indexes(signal_table.num_batches())
+        {
             let range = signal_table.get_batch_range(index);
             pod5.mmap().will_need(range);
         }
@@ -73,9 +70,14 @@ impl<M: ConcurrencyMode> BatchRegistry<M> {
         index: BatchIndex,
         batch_provider: &P,
     ) -> Result<BatchRefOf<M, C>, ErrorRefOf<M, C>> {
-        let shared = <BatchRefOf<M, C> as InitialBatchRef<C>>::share(batch_provider.get_batch(index));
+        let shared =
+            <BatchRefOf<M, C> as InitialBatchRef<C>>::share(batch_provider.get_batch(index));
         let batch_ref = <BatchRefOf<M, C> as InitialBatchRef<C>>::from_shared(shared)?;
-        if let Some(next_index) = self.pod5.hint_lookahead().checked_next_batch_index(index, batch_provider.num_batches()) {
+        if let Some(next_index) = self
+            .pod5
+            .hint_lookahead()
+            .checked_next_batch_index(index, batch_provider.num_batches())
+        {
             let range = batch_provider.get_batch_byte_range(next_index);
             self.pod5.mmap().will_need(range);
         }
@@ -83,11 +85,11 @@ impl<M: ConcurrencyMode> BatchRegistry<M> {
     }
 
     /// todo
-    pub(crate) fn get_run_info_batch(&self, index: BatchIndex) -> Result<BatchRefOf<M, RunInfoColumns>, ErrorRefOf<M, RunInfoColumns>> {
-        self.get_batch(
-            index,
-            self.pod5.run_info_table()
-        )
+    pub(crate) fn get_run_info_batch(
+        &self,
+        index: BatchIndex,
+    ) -> Result<BatchRefOf<M, RunInfoColumns>, ErrorRefOf<M, RunInfoColumns>> {
+        self.get_batch(index, self.pod5.run_info_table())
     }
 
     /// Loads a run-info batch while preserving an owned [`BatchError`](crate::record::batch::BatchError).
@@ -96,11 +98,11 @@ impl<M: ConcurrencyMode> BatchRegistry<M> {
     }
 
     /// todo
-    pub(crate) fn get_read_batch(&self, index: BatchIndex) -> Result<BatchRefOf<M, ReadColumns>, ErrorRefOf<M, ReadColumns>> {
-        self.get_batch(
-            index,
-            self.pod5.read_table(),
-        )
+    pub(crate) fn get_read_batch(
+        &self,
+        index: BatchIndex,
+    ) -> Result<BatchRefOf<M, ReadColumns>, ErrorRefOf<M, ReadColumns>> {
+        self.get_batch(index, self.pod5.read_table())
     }
 
     /// Loads a read batch while preserving an owned [`BatchError`](crate::record::batch::BatchError).
@@ -109,11 +111,11 @@ impl<M: ConcurrencyMode> BatchRegistry<M> {
     }
 
     /// todo
-    pub(crate) fn get_signal_batch(&self, index: BatchIndex) -> Result<BatchRefOf<M, SignalColumns>, ErrorRefOf<M, SignalColumns>> {
-        self.get_batch(
-            index,
-            self.pod5.signal_table(),
-        )
+    pub(crate) fn get_signal_batch(
+        &self,
+        index: BatchIndex,
+    ) -> Result<BatchRefOf<M, SignalColumns>, ErrorRefOf<M, SignalColumns>> {
+        self.get_batch(index, self.pod5.signal_table())
     }
 
     /// Loads a signal batch while preserving an owned [`BatchError`](crate::record::batch::BatchError).

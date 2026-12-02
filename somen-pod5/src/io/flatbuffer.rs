@@ -12,9 +12,5 @@ pub(crate) mod footer {
 }
 pub(crate) mod embedded_file {
     //! todo: flatbuffer embedded_file module doc
-    
 }
-pub(crate) use self::flatbuffer::minknow::reads_format::{
-    ContentType,
-    Format,
-};
+pub(crate) use self::flatbuffer::minknow::reads_format::{ContentType, Format};

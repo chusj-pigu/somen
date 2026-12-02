@@ -59,9 +59,16 @@ pub enum DecodeError {
 impl Display for DecodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DecodeError::DataTruncated { index } => write!(f, "data truncated: expected more bytes at value {index}"),
-            DecodeError::ControlStreamTooShort { need, have } => write!(f, "control stream shorter than expected: need {need} bytes, have {have}"),
-            DecodeError::UnsupportedVersion { version } => write!(f, "unsupported format version: {version}"),
+            DecodeError::DataTruncated { index } => {
+                write!(f, "data truncated: expected more bytes at value {index}")
+            }
+            DecodeError::ControlStreamTooShort { need, have } => write!(
+                f,
+                "control stream shorter than expected: need {need} bytes, have {have}"
+            ),
+            DecodeError::UnsupportedVersion { version } => {
+                write!(f, "unsupported format version: {version}")
+            }
             DecodeError::TrailingData => write!(f, "trailing signal data"),
         }
     }
@@ -70,11 +77,7 @@ impl Display for DecodeError {
 impl Error for DecodeError {}
 
 /// Decodes vbz into [i16]
-pub fn decode_into(
-    data: &[u8],
-    n: usize,
-    out: &mut Vec<i16>,
-) -> Result<(), DecodeError> {
+pub fn decode_into(data: &[u8], n: usize, out: &mut Vec<i16>) -> Result<(), DecodeError> {
     let ctrl_len = n.div_ceil(8);
     if data.len() < ctrl_len {
         return Err(DecodeError::ControlStreamTooShort {
@@ -115,11 +118,8 @@ pub fn decode_into(
     Ok(())
 }
 
-
 /// Encodes [i16] into vbz
-pub fn encode(
-    samples: &[i16]
-) -> Vec<u8> {
+pub fn encode(samples: &[i16]) -> Vec<u8> {
     if samples.is_empty() {
         return Vec::new();
     }
@@ -162,19 +162,7 @@ pub fn encode(
 
 #[test]
 fn encode_decode_delta_boundaries() {
-    let samples = [
-        0i16,
-        127,
-        0,
-        -128,
-        0,
-        128,
-        0,
-        -129,
-        0,
-        i16::MAX,
-        i16::MIN,
-    ];
+    let samples = [0i16, 127, 0, -128, 0, 128, 0, -129, 0, i16::MAX, i16::MIN];
 
     let encoded = encode(&samples);
 
@@ -201,7 +189,11 @@ fn encode_decode_control_bytes_and_truncation() {
         Err(DecodeError::ControlStreamTooShort { need: 2, have: 1 })
     ));
     assert!(matches!(
-        decode_into(&encoded[..encoded.len() - 1], samples.len(), &mut Vec::new()),
+        decode_into(
+            &encoded[..encoded.len() - 1],
+            samples.len(),
+            &mut Vec::new()
+        ),
         Err(DecodeError::DataTruncated { index: 8 })
     ));
 }

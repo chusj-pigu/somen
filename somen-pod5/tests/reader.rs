@@ -164,16 +164,14 @@ fn every_batch_decodes_with_expected_row_counts() {
 fn table_records_iterate_and_preserve_real_fixture_relationships() {
     use somen_pod5::{
         file::{
+            FileRowIndex,
             backend::Pod5Contract,
             table::{
-                backend::{ReadTableContract, RunInfoTableContract, SignalTableContract},
                 TableAccessError,
+                backend::{ReadTableContract, RunInfoTableContract, SignalTableContract},
             },
-            FileRowIndex,
         },
-        record::{
-            contracts::{ReadRecordContract, RunInfoRecordContract, SignalRecordContract},
-        },
+        record::contracts::{ReadRecordContract, RunInfoRecordContract, SignalRecordContract},
     };
 
     macro_rules! assert_tables {
@@ -224,9 +222,11 @@ fn table_records_iterate_and_preserve_real_fixture_relationships() {
                 let run_reads: Vec<_> =
                     run_info.reads().unwrap().collect::<Result<_, _>>().unwrap();
                 assert!(!run_reads.is_empty());
-                assert!(run_reads
-                    .iter()
-                    .all(|read| read.run_info().unwrap() == acquisition_id));
+                assert!(
+                    run_reads
+                        .iter()
+                        .all(|read| read.run_info().unwrap() == acquisition_id)
+                );
                 let mut buffers = run_info.signal_buffers().unwrap();
                 assert!(buffers.next().is_some());
             }

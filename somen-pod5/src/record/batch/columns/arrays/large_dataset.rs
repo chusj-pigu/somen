@@ -3,16 +3,10 @@
 // third party
 use arrow::array::ArrayRef;
 // local
-use crate::file::{
-    BatchRowIndex,
-    IndexOutOfBounds,
-};
 use crate::file::schema::SchemaError;
+use crate::file::{BatchRowIndex, IndexOutOfBounds};
 // local
-use crate::record::batch::columns::arrays::{
-    SignalBinaryArray,
-    SignalListArray,
-};
+use crate::record::batch::columns::arrays::{SignalBinaryArray, SignalListArray};
 use crate::record::batch::internal::arrays::{Indexable, TryFromArrayRef};
 // local
 use crate::record::record::types::LargeData;
@@ -31,8 +25,8 @@ impl TryFromArrayRef for LargeDataSet {
     #[inline]
     fn try_from_array_ref(array_ref: &ArrayRef) -> Result<Self, SchemaError> {
         let inner = SignalBinaryArray::try_from_array_ref(array_ref);
-        if let Ok(inner) = inner{
-            return Ok(LargeDataSet::VBZ(inner))
+        if let Ok(inner) = inner {
+            return Ok(LargeDataSet::VBZ(inner));
         }
         let inner = SignalListArray::try_from_array_ref(array_ref)?;
         Ok(LargeDataSet::Raw(inner))
@@ -40,23 +34,22 @@ impl TryFromArrayRef for LargeDataSet {
 }
 
 impl Indexable for LargeDataSet {
-    type Value<'a> = LargeData<'a> where Self: 'a;
+    type Value<'a>
+        = LargeData<'a>
+    where
+        Self: 'a;
     fn index(&self, index: BatchRowIndex) -> Result<Option<LargeData<'_>>, IndexOutOfBounds> {
         match self {
-            LargeDataSet::VBZ(array) => {
-                match array.index(index) {
-                    Ok(Some(data)) => Ok(Some(LargeData::VBZ(data))),
-                    Ok(None) => Ok(None),
-                    Err(e) => Err(e),
-                }
-            }
-            LargeDataSet::Raw(array) => {
-                match array.index(index) {
-                    Ok(Some(data)) => Ok(Some(LargeData::Raw(data))),
-                    Ok(None) => Ok(None),
-                    Err(e) => Err(e),
-                }
-            }
+            LargeDataSet::VBZ(array) => match array.index(index) {
+                Ok(Some(data)) => Ok(Some(LargeData::VBZ(data))),
+                Ok(None) => Ok(None),
+                Err(e) => Err(e),
+            },
+            LargeDataSet::Raw(array) => match array.index(index) {
+                Ok(Some(data)) => Ok(Some(LargeData::Raw(data))),
+                Ok(None) => Ok(None),
+                Err(e) => Err(e),
+            },
         }
     }
 }

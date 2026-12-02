@@ -7,17 +7,12 @@ use arrow::array::RecordBatch;
 // local
 use crate::record::batch::BatchError;
 
-
+pub mod arrays;
 mod read;
 mod run_info;
 mod signal;
-pub mod arrays;
 
-pub use self::{
-    read::ReadColumns,
-    run_info::RunInfoColumns,
-    signal::SignalColumns,
-};
+pub use self::{read::ReadColumns, run_info::RunInfoColumns, signal::SignalColumns};
 
 mod sealed {
     pub trait Seal {}
@@ -42,7 +37,9 @@ pub trait BatchColumns: sealed::Seal {
     /// downcast columns of the [`RecordBatch`], or
     /// `None` if the `RecordBatch` doesn't match the
     /// downcast requirements.
-    fn new(source: &RecordBatch) -> Result<Self, BatchError> where Self: Sized;
+    fn new(source: &RecordBatch) -> Result<Self, BatchError>
+    where
+        Self: Sized;
 }
 
 impl sealed::Seal for ReadColumns {}

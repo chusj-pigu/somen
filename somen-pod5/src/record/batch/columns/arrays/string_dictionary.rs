@@ -3,25 +3,14 @@
 // third party
 use arrow::{
     array::{
-        types::{
-            Int16Type,
-            Int32Type,
-            Int64Type,
-            Int8Type,
-        },
-        Array,
-        ArrayRef,
-        DictionaryArray,
-        StringArray,
+        Array, ArrayRef, DictionaryArray, StringArray,
+        types::{Int8Type, Int16Type, Int32Type, Int64Type},
     },
     datatypes::DataType,
 };
 // local
-use crate::file::{
-    BatchRowIndex,
-    IndexOutOfBounds,
-};
 use crate::file::schema::SchemaError;
+use crate::file::{BatchRowIndex, IndexOutOfBounds};
 // local
 use crate::record::batch::columns::arrays::FieldType;
 use crate::record::batch::internal::arrays::{Indexable, TryFromArrayRef};
@@ -52,7 +41,7 @@ impl StringDictionaryArray {
             Self::Int64(dictionary) => dictionary.len(),
         }
     }
-    
+
     /// Returns whether the element of the [`StringDictionaryArray`] at `index` is null.
     pub fn is_null(&self, index: usize) -> bool {
         match self {
@@ -64,7 +53,7 @@ impl StringDictionaryArray {
     }
 
     /// Returns the index for the element of the [`StringDictionaryArray`] at `index`.
-    /// 
+    ///
     /// (The elements are stored in a separate array)
     pub fn key(&self, index: usize) -> usize {
         match self {
@@ -137,14 +126,12 @@ impl TryFromArrayRef for StringDictionary {
         let dictionary = array_ref.to_data();
         let data = dictionary.child_data()[0].clone();
         let array = match array_ref.data_type() {
-            DataType::Dictionary(key_type, _) => {
-                match **key_type {
-                    DataType::Int8 => StringDictionaryArray::Int8(dictionary.into()),
-                    DataType::Int16 => StringDictionaryArray::Int16(dictionary.into()),
-                    DataType::Int32 => StringDictionaryArray::Int32(dictionary.into()),
-                    DataType::Int64 => StringDictionaryArray::Int64(dictionary.into()),
-                    _ => unreachable!(),
-                }
+            DataType::Dictionary(key_type, _) => match **key_type {
+                DataType::Int8 => StringDictionaryArray::Int8(dictionary.into()),
+                DataType::Int16 => StringDictionaryArray::Int16(dictionary.into()),
+                DataType::Int32 => StringDictionaryArray::Int32(dictionary.into()),
+                DataType::Int64 => StringDictionaryArray::Int64(dictionary.into()),
+                _ => unreachable!(),
             },
             _ => unreachable!(),
         };

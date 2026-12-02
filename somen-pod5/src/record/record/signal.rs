@@ -1,44 +1,27 @@
 // standard
 use std::{
     error::Error,
-    fmt::{
-        self,
-        Display,
-        Formatter,
-    },
+    fmt::{self, Display, Formatter},
 };
 // third party
 
 // local
 use crate::{
-    io::{
-        reader::{
-            BatchRef,
-            ReferenceModel,
-        },
-        vendor::VendorError
-    },
     file::{
-        BatchRowIndex,
-        IndexOutOfBounds,
-        schema::{
-            ColumnSchema,
-            SignalSchema,
-        },
+        BatchRowIndex, IndexOutOfBounds,
+        schema::{ColumnSchema, SignalSchema},
+    },
+    io::{
+        reader::{BatchRef, ReferenceModel},
+        vendor::VendorError,
     },
     record::{
+        Record,
         batch::internal::{
             SignalColumns,
-            arrays::{
-                Indexable,
-                InvalidUUIDLength,
-            },
+            arrays::{Indexable, InvalidUUIDLength},
         },
-        Record,
-        types::{
-            Uuid,
-            LargeData,
-        },
+        types::{LargeData, Uuid},
     },
 };
 
@@ -49,12 +32,10 @@ use crate::{
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SignalColumnError {
     // --- Structural Layout Columns ---
-
     /// The read identifier column contains an invalid null value.
     ReadId,
 
     // --- Core Data Columns ---
-
     /// The signal column contains an invalid null value.
     Signal,
 
@@ -78,7 +59,12 @@ impl Display for SignalColumnError {
             Self::ReadId => "Structural",
             _ => "Core data",
         };
-        write!(f, "{} column {} cannot contain null values", variant, SignalSchema::from(*self).get_name())
+        write!(
+            f,
+            "{} column {} cannot contain null values",
+            variant,
+            SignalSchema::from(*self).get_name()
+        )
     }
 }
 
@@ -94,7 +80,7 @@ pub enum SignalError {
     InvalidUUIDLength(InvalidUUIDLength),
 
     /// The number of actual signals did not correspond with the metadata.
-    WrongSignalQuantity{ expected: usize, found: usize },
+    WrongSignalQuantity { expected: usize, found: usize },
 
     /// The number of actual signals did not correspond with the metadata.
     DecompressionError(VendorError),
@@ -108,7 +94,10 @@ impl Display for SignalError {
         match self {
             Self::FieldMissing(_) => write!(f, "Field missing"),
             Self::InvalidUUIDLength(_) => write!(f, "Invalid UUID length"),
-            Self::WrongSignalQuantity{expected, found} => write!(f, "Invalid quantity of signals, expected {expected}, found {found}"),
+            Self::WrongSignalQuantity { expected, found } => write!(
+                f,
+                "Invalid quantity of signals, expected {expected}, found {found}"
+            ),
             Self::DecompressionError(_) => write!(f, "Decompression error"),
             Self::RowIndexOutOfBounds(_) => write!(f, "Row index out of bounds"),
         }
@@ -120,7 +109,7 @@ impl Error for SignalError {
         match self {
             Self::FieldMissing(err) => Some(err),
             Self::InvalidUUIDLength(err) => Some(err),
-            Self::WrongSignalQuantity{..} => None,
+            Self::WrongSignalQuantity { .. } => None,
             Self::DecompressionError(err) => Some(err),
             Self::RowIndexOutOfBounds(err) => Some(err),
         }
@@ -177,10 +166,7 @@ pub struct SignalRecord<R: ReferenceModel> {
 
 impl<R: ReferenceModel> SignalRecord<R> {
     /// todo
-    pub(crate) fn new(
-        source: R::BatchRef<SignalColumns>,
-        row: BatchRowIndex,
-    ) -> Self {
+    pub(crate) fn new(source: R::BatchRef<SignalColumns>, row: BatchRowIndex) -> Self {
         Self {
             source,
             signal_data: SignalData::Unset,
@@ -189,10 +175,7 @@ impl<R: ReferenceModel> SignalRecord<R> {
     }
 
     pub(crate) fn raw_signal(&self) -> Result<LargeData<'_>, SignalError> {
-        self.unpack_strict(
-            self.source.signal_column(),
-            SignalColumnError::Signal,
-        )
+        self.unpack_strict(self.source.signal_column(), SignalColumnError::Signal)
     }
 
     pub(crate) fn set_data(&mut self, data: SignalData) {
@@ -205,22 +188,25 @@ impl<R: ReferenceModel> SignalRecord<R> {
             _ => false,
         }
     }
-    
+
     pub(crate) fn data(&self) -> &SignalData {
         &self.signal_data
     }
-    
+
     pub(crate) fn is_set(&self) -> bool {
         match self.signal_data {
-            SignalData::DecompressedVBZ(_) |
-            SignalData::Raw | 
-            SignalData::Error(_) => true,
+            SignalData::DecompressedVBZ(_) | SignalData::Raw | SignalData::Error(_) => true,
             SignalData::Unset => false,
         }
     }
 
-    fn unpack_strict<'a, T, I: Indexable<Value<'a>=T>>(&'a self, indexable: &'a I, error: SignalColumnError) -> Result<T, SignalError> {
-        indexable.index(self.row)
+    fn unpack_strict<'a, T, I: Indexable<Value<'a> = T>>(
+        &'a self,
+        indexable: &'a I,
+        error: SignalColumnError,
+    ) -> Result<T, SignalError> {
+        indexable
+            .index(self.row)
             .map_err(SignalError::RowIndexOutOfBounds)?
             .ok_or(SignalError::FieldMissing(error))
     }
@@ -241,38 +227,32 @@ impl<R: ReferenceModel> Record<R> for SignalRecord<R> {
 
 impl<R: ReferenceModel> SignalRecordContract<R> for SignalRecord<R> {
     fn read_id(&self) -> Result<Uuid<'_>, SignalError> {
-        self.unpack_strict(
-            self.source.read_id_column(),
-            SignalColumnError::ReadId,
-        )?.map_err(SignalError::InvalidUUIDLength)
+        self.unpack_strict(self.source.read_id_column(), SignalColumnError::ReadId)?
+            .map_err(SignalError::InvalidUUIDLength)
     }
 
     fn signal(&self) -> Result<&[i16], SignalError> {
         match self.signal_data {
             SignalData::DecompressedVBZ(ref data) => Ok(data),
             SignalData::Raw => {
-                let large_data: LargeData = self.unpack_strict(
-                    self.source.signal_column(),
-                    SignalColumnError::Signal,
-                )?;
+                let large_data: LargeData =
+                    self.unpack_strict(self.source.signal_column(), SignalColumnError::Signal)?;
                 match large_data {
                     LargeData::Raw(data) => Ok(data),
-                    LargeData::VBZ(_) => panic!("cannot have compressed vbz signals with raw data type")
+                    LargeData::VBZ(_) => {
+                        panic!("cannot have compressed vbz signals with raw data type")
+                    }
                 }
-            },
+            }
             SignalData::Error(e) => Err(e),
             SignalData::Unset => panic!("cannot get signal for unset"),
         }
     }
 
     fn samples(&self) -> Result<u32, SignalError> {
-        self.unpack_strict(
-            self.source.samples_column(),
-            SignalColumnError::Signal,
-        )
+        self.unpack_strict(self.source.samples_column(), SignalColumnError::Signal)
     }
 }
-
 
 //pub type SignalRecord = internal::SignalRecordCore<RcBatchRef<SignalColumns>>;
 //pub type LeasedSignalRecord = internal::SignalRecordCore<GuardBatchRef<SignalColumns>>;

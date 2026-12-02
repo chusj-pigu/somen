@@ -4,7 +4,6 @@ use std::fmt;
 
 // local
 
-
 /// A zero-copy, read-only view of a 128-bit UUID.
 ///
 /// This type provides a strongly typed wrapper around a borrowed
@@ -54,30 +53,44 @@ impl<'a> fmt::Display for Uuid<'a> {
 
         // SAFETY: All bytes are valid UTF-8 via ASCII-based definition(0-9, a-f, '-').
         unsafe {
-            f.write_str(
-                std::str::from_utf8_unchecked(&[
-                    HEX[(b[0] >> 4) as usize], HEX[(b[0] & 0x0F) as usize],
-                    HEX[(b[1] >> 4) as usize], HEX[(b[1] & 0x0F) as usize],
-                    HEX[(b[2] >> 4) as usize], HEX[(b[2] & 0x0F) as usize],
-                    HEX[(b[3] >> 4) as usize], HEX[(b[3] & 0x0F) as usize],
-                    DASH,
-                    HEX[(b[4] >> 4) as usize], HEX[(b[4] & 0x0F) as usize],
-                    HEX[(b[5] >> 4) as usize], HEX[(b[5] & 0x0F) as usize],
-                    DASH,
-                    HEX[(b[6] >> 4) as usize], HEX[(b[6] & 0x0F) as usize],
-                    HEX[(b[7] >> 4) as usize], HEX[(b[7] & 0x0F) as usize],
-                    DASH,
-                    HEX[(b[8] >> 4) as usize], HEX[(b[8] & 0x0F) as usize],
-                    HEX[(b[9] >> 4) as usize], HEX[(b[9] & 0x0F) as usize],
-                    DASH,
-                    HEX[(b[10] >> 4) as usize], HEX[(b[10] & 0x0F) as usize],
-                    HEX[(b[11] >> 4) as usize], HEX[(b[11] & 0x0F) as usize],
-                    HEX[(b[12] >> 4) as usize], HEX[(b[12] & 0x0F) as usize],
-                    HEX[(b[13] >> 4) as usize], HEX[(b[13] & 0x0F) as usize],
-                    HEX[(b[14] >> 4) as usize], HEX[(b[14] & 0x0F) as usize],
-                    HEX[(b[15] >> 4) as usize], HEX[(b[15] & 0x0F) as usize],
-                ])
-            )
+            f.write_str(std::str::from_utf8_unchecked(&[
+                HEX[(b[0] >> 4) as usize],
+                HEX[(b[0] & 0x0F) as usize],
+                HEX[(b[1] >> 4) as usize],
+                HEX[(b[1] & 0x0F) as usize],
+                HEX[(b[2] >> 4) as usize],
+                HEX[(b[2] & 0x0F) as usize],
+                HEX[(b[3] >> 4) as usize],
+                HEX[(b[3] & 0x0F) as usize],
+                DASH,
+                HEX[(b[4] >> 4) as usize],
+                HEX[(b[4] & 0x0F) as usize],
+                HEX[(b[5] >> 4) as usize],
+                HEX[(b[5] & 0x0F) as usize],
+                DASH,
+                HEX[(b[6] >> 4) as usize],
+                HEX[(b[6] & 0x0F) as usize],
+                HEX[(b[7] >> 4) as usize],
+                HEX[(b[7] & 0x0F) as usize],
+                DASH,
+                HEX[(b[8] >> 4) as usize],
+                HEX[(b[8] & 0x0F) as usize],
+                HEX[(b[9] >> 4) as usize],
+                HEX[(b[9] & 0x0F) as usize],
+                DASH,
+                HEX[(b[10] >> 4) as usize],
+                HEX[(b[10] & 0x0F) as usize],
+                HEX[(b[11] >> 4) as usize],
+                HEX[(b[11] & 0x0F) as usize],
+                HEX[(b[12] >> 4) as usize],
+                HEX[(b[12] & 0x0F) as usize],
+                HEX[(b[13] >> 4) as usize],
+                HEX[(b[13] & 0x0F) as usize],
+                HEX[(b[14] >> 4) as usize],
+                HEX[(b[14] & 0x0F) as usize],
+                HEX[(b[15] >> 4) as usize],
+                HEX[(b[15] & 0x0F) as usize],
+            ]))
         }
     }
 }

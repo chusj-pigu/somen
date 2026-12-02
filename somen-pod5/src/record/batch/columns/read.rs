@@ -4,16 +4,8 @@
 use arrow::array::RecordBatch;
 // local
 use crate::{
-    file::schema::{
-        ColumnSchema,
-        ReadSchema,
-        ReadSchema::*,
-    },
-    record::batch::{
-        BatchError,
-        columns::arrays::*,
-        internal::BatchColumns,
-    }
+    file::schema::{ColumnSchema, ReadSchema, ReadSchema::*},
+    record::batch::{BatchError, columns::arrays::*, internal::BatchColumns},
 };
 
 /// The set of [`columns`](BatchColumns) for
@@ -60,7 +52,10 @@ impl BatchColumns for ReadColumns {
             tracked_scaling_shift: ReadSchema::try_from_array_ref(source, TrackedScalingShift)?,
             predicted_scaling_scale: ReadSchema::try_from_array_ref(source, PredictedScalingScale)?,
             predicted_scaling_shift: ReadSchema::try_from_array_ref(source, PredictedScalingShift)?,
-            num_reads_since_mux_change: ReadSchema::try_from_array_ref(source, NumReadsSinceMuxChange)?,
+            num_reads_since_mux_change: ReadSchema::try_from_array_ref(
+                source,
+                NumReadsSinceMuxChange,
+            )?,
             time_since_mux_change: ReadSchema::try_from_array_ref(source, TimeSinceMuxChange)?,
             num_minknow_events: ReadSchema::try_from_array_ref(source, NumMinknowEvents)?,
             end_reason: ReadSchema::try_from_array_ref(source, EndReason)?,
