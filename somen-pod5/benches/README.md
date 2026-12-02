@@ -17,10 +17,13 @@ SOMEN_BENCH_POD5=/path/to/bench.pod5 cargo bench -p somen-pod5 --features backen
 
 Without `SOMEN_BENCH_POD5` the bench uses the small `real-vbz.pod5` fixture.
 
-## Baseline (2026-12-02, i7-12650H, 20k reads, 497 MB)
+## Results (i7-12650H, 20k reads, 497 MB)
 
-| bench | median |
-|---|---|
-| `reader/open` | 46 ms |
-| `reader/iterate_reads_fields` | 1.59 s (somen-8ze: far too slow) |
-| `reader/iterate_signal_rows_decode` | disabled, panics (somen-9an) |
+| bench | 2026-12-02 initial | after somen-8ze, somen-9an |
+|---|---|---|
+| `reader/open` | 46 ms | 33 ms |
+| `reader/iterate_reads_fields` | 1.59 s | 1.9 ms |
+| `reader/iterate_signal_rows_decode` | panicked | 4.18 s (8.7 s with ruzstd) |
+
+Signal decode is now bounded by the scalar SVB16 loop and libzstd. SIMD is
+tracked separately.

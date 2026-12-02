@@ -241,3 +241,29 @@ fn table_records_iterate_and_preserve_real_fixture_relationships() {
         assert_tables!(concurrent);
     }
 }
+
+#[cfg(feature = "backend")]
+#[test]
+fn signal_rows_decode_on_demand_and_match_uncompressed_fixture() {
+    use somen_pod5::{
+        file::{backend::Pod5Contract, table::backend::SignalTableContract},
+        record::contracts::SignalRecordContract,
+    };
+
+    fn rows(name: &str) -> Vec<Vec<i16>> {
+        let reader = ReaderBuilder::new().open_local(fixture(name)).unwrap();
+        SignalTableContract::iter(reader.pod5().signal_table())
+            .unwrap()
+            .map(|row| {
+                let row = row.unwrap();
+                let signal = row.signal().unwrap().to_vec();
+                assert_eq!(signal.len(), row.samples().unwrap() as usize);
+                signal
+            })
+            .collect()
+    }
+
+    let compressed = rows("real-vbz.pod5");
+    assert_eq!(compressed.len(), SIGNAL.1 as usize);
+    assert_eq!(compressed, rows("real-uncompressed.pod5"));
+}

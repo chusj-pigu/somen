@@ -52,23 +52,18 @@ fn bench_reader(c: &mut Criterion) {
         })
     });
 
-    // Signal rows reached through table iteration are never decoded and
-    // `signal()` panics on them (somen-9an tracks the bug). Opt in with
-    // SOMEN_BENCH_SIGNAL=1 once decoding through the public API works.
-    if std::env::var_os("SOMEN_BENCH_SIGNAL").is_some() {
-        group.bench_function("iterate_signal_rows_decode", |b| {
-            let reader = ReaderBuilder::new().open_local(&path).unwrap();
-            b.iter(|| {
-                let mut acc = 0i64;
-                for row in SignalTableContract::iter(reader.pod5().signal_table()).unwrap() {
-                    let row = row.unwrap();
-                    let signal = row.signal().unwrap();
-                    acc = acc.wrapping_add(signal.iter().map(|&s| i64::from(s)).sum::<i64>());
-                }
-                black_box(acc)
-            })
-        });
-    }
+    group.bench_function("iterate_signal_rows_decode", |b| {
+        let reader = ReaderBuilder::new().open_local(&path).unwrap();
+        b.iter(|| {
+            let mut acc = 0i64;
+            for row in SignalTableContract::iter(reader.pod5().signal_table()).unwrap() {
+                let row = row.unwrap();
+                let signal = row.signal().unwrap();
+                acc = acc.wrapping_add(signal.iter().map(|&s| i64::from(s)).sum::<i64>());
+            }
+            black_box(acc)
+        })
+    });
 
     group.finish();
 }

@@ -2,6 +2,7 @@
 use std::{
     error::Error,
     fmt::{self, Display, Formatter},
+    sync::OnceLock,
 };
 // third party
 
@@ -160,6 +161,9 @@ pub struct SignalRecord<R: ReferenceModel> {
     /// todo
     signal_data: SignalData,
 
+    /// Signal decoded on demand when no decoder result was supplied.
+    decoded: OnceLock<Result<Vec<i16>, SignalError>>,
+
     /// The row within the batch.
     row: BatchRowIndex,
 }
@@ -170,6 +174,7 @@ impl<R: ReferenceModel> SignalRecord<R> {
         Self {
             source,
             signal_data: SignalData::Unset,
+            decoded: OnceLock::new(),
             row,
         }
     }
@@ -220,6 +225,7 @@ impl<R: ReferenceModel> Record<R> for SignalRecord<R> {
         Self::StoredRecord {
             source: self.source.into_stored(),
             signal_data: self.signal_data,
+            decoded: self.decoded,
             row: self.row,
         }
     }
@@ -234,24 +240,37 @@ impl<R: ReferenceModel> SignalRecordContract<R> for SignalRecord<R> {
     fn signal(&self) -> Result<&[i16], SignalError> {
         match self.signal_data {
             SignalData::DecompressedVBZ(ref data) => Ok(data),
-            SignalData::Raw => {
-                let large_data: LargeData =
-                    self.unpack_strict(self.source.signal_column(), SignalColumnError::Signal)?;
-                match large_data {
-                    LargeData::Raw(data) => Ok(data),
-                    LargeData::VBZ(_) => {
-                        panic!("cannot have compressed vbz signals with raw data type")
-                    }
-                }
-            }
             SignalData::Error(e) => Err(e),
-            SignalData::Unset => panic!("cannot get signal for unset"),
+            // Raw rows borrow straight from the batch. Compressed rows that the
+            // decoder has not visited are decoded once and cached.
+            SignalData::Raw | SignalData::Unset => match self.raw_signal()? {
+                LargeData::Raw(data) => Ok(data),
+                LargeData::VBZ(bytes) => self
+                    .decoded
+                    .get_or_init(|| decode_vbz(bytes, self.samples()?))
+                    .as_deref()
+                    .map_err(|error| *error),
+            },
         }
     }
 
     fn samples(&self) -> Result<u32, SignalError> {
         self.unpack_strict(self.source.samples_column(), SignalColumnError::Signal)
     }
+}
+
+/// Decodes a VBZ signal row and checks it against the declared sample count.
+fn decode_vbz(bytes: &[u8], samples: u32) -> Result<Vec<i16>, SignalError> {
+    let expected = samples as usize;
+    let data = crate::io::vendor::decode_with_count(bytes, expected)
+        .map_err(SignalError::DecompressionError)?;
+    if data.len() != expected {
+        return Err(SignalError::WrongSignalQuantity {
+            expected,
+            found: data.len(),
+        });
+    }
+    Ok(data)
 }
 
 //pub type SignalRecord = internal::SignalRecordCore<RcBatchRef<SignalColumns>>;

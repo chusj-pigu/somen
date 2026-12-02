@@ -1,6 +1,5 @@
 use std::error::Error;
 use std::fmt::{Display, Formatter};
-use std::io::Read;
 
 mod vbz_fused;
 
@@ -37,6 +36,16 @@ pub fn decode(_data: &[u8]) -> Result<Vec<i16>, VendorError> {
     Err(VendorError::MissingSampleCount)
 }
 
+thread_local! {
+    // Reusing one libzstd context per thread avoids a context allocation per
+    // signal row. libzstd matches the reference pod5 decoder exactly.
+    static DCTX: std::cell::RefCell<zstd::zstd_safe::DCtx<'static>> =
+        std::cell::RefCell::new(zstd::zstd_safe::DCtx::create());
+}
+
+/// `ZSTD_error_dstSize_tooSmall`, returned when a frame exceeds the bound.
+const DST_TOO_SMALL: usize = (-70isize) as usize;
+
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
 
 fn is_skippable_magic(bytes: &[u8]) -> bool {
@@ -59,7 +68,9 @@ pub fn decode_with_count(data: &[u8], n: usize) -> Result<Vec<i16>, VendorError>
         .and_then(|v| v.checked_add(1))
         .ok_or(VendorError::SampleCountTooLarge)?;
     let mut input = data;
-    let mut payload = Vec::new();
+    // One extra byte lets an oversized frame be detected instead of truncated.
+    let mut payload = vec![0u8; max_len + 1];
+    let mut filled = 0usize;
     let mut frames = 0usize;
     loop {
         if is_skippable_magic(input) {
@@ -70,16 +81,23 @@ pub fn decode_with_count(data: &[u8], n: usize) -> Result<Vec<i16>, VendorError>
                 .and_then(|rest| rest.get(len..))
                 .ok_or(VendorError::InvalidZstd)?;
         } else if input.starts_with(&ZSTD_MAGIC) || frames == 0 {
-            let remaining = limit - payload.len() as u64;
-            let decoder = ruzstd::decoding::StreamingDecoder::new(&mut input)
+            let frame_len = zstd::zstd_safe::find_frame_compressed_size(input)
                 .map_err(|_| VendorError::InvalidZstd)?;
-            decoder
-                .take(remaining)
-                .read_to_end(&mut payload)
-                .map_err(|_| VendorError::InvalidZstd)?;
-            if payload.len() > max_len {
+            let (frame, rest) = input.split_at(frame_len);
+            let written = DCTX
+                .with(|dctx| dctx.borrow_mut().decompress(&mut payload[filled..], frame))
+                .map_err(|code| {
+                    if code == DST_TOO_SMALL {
+                        VendorError::InvalidSignal
+                    } else {
+                        VendorError::InvalidZstd
+                    }
+                })?;
+            filled += written;
+            if filled > max_len {
                 return Err(VendorError::InvalidSignal);
             }
+            input = rest;
             frames += 1;
         } else {
             return Err(VendorError::TrailingData);
@@ -88,6 +106,7 @@ pub fn decode_with_count(data: &[u8], n: usize) -> Result<Vec<i16>, VendorError>
             break;
         }
     }
+    payload.truncate(filled);
     if frames == 0 {
         return Err(VendorError::InvalidZstd);
     }
