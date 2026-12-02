@@ -170,6 +170,43 @@ writer.finish()?;
 - Rejected: everything in memory (fails on large runs) and everything in
   temporary files (writes the signal twice).
 
+### 8a. Updating metadata
+
+Requirement (maintainer, 2026-12-02): writing must support updating
+metadata, not only copying or creating files.
+
+Edit flow, as in noodles (read a record into a `RecordBuf`, change fields,
+write it):
+
+```rust
+let mut header = reader.header().clone();
+header.run_infos_mut()[0].sample_id = Some("S1".into());
+
+let mut writer = pod5::io::Writer::new(output);
+writer.write_header(&header)?;
+for result in reader.reads() {
+    let record = result?;
+    let mut buf = pod5::read::RecordBuf::try_from(&record)?;
+    buf.end_reason = Some("signal_positive".into());
+    writer.copy_record(&buf, &record)?; // metadata from buf, signal copied
+}
+writer.finish()?;
+```
+
+- `read::RecordBuf` and `run_info::RecordBuf` hold metadata only. Signal is
+  passed separately so that editing metadata never decodes or re-encodes it:
+  - `write_record(&buf, &samples)` encodes new signal;
+  - `copy_record(&buf, &source)` copies the source's compressed chunks
+    unchanged and takes every metadata field from `buf`.
+- `Header` is `Clone` and editable (`run_infos_mut`). The writer sets a new
+  `file_identifier` and records itself as `software` unless the caller
+  overrides them, as the reference writer does for new files.
+- The writer validates edits before writing: each read's `run_info` must name
+  an acquisition id in the header, read ids must be unique, and dictionary
+  fields (`end_reason`, `pore_type`) must be values the schema allows.
+- POD5 files are never modified in place. Tools write a new file and replace
+  the original atomically (Nagashi does this for `edit` commands).
+
 ### 9. Concurrency mode
 
 `Reader<M: ConcurrencyMode = Local>`.
