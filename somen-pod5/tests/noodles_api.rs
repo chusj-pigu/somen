@@ -115,3 +115,53 @@ fn header_holds_footer_metadata_and_owned_run_info() -> Result<(), Box<dyn std::
     }
     Ok(())
 }
+
+#[test]
+fn query_returns_requested_reads_in_file_order_and_reports_missing()
+-> Result<(), Box<dyn std::error::Error>> {
+    use pod5::read::ReadId;
+
+    let reader = Builder::default().build_from_path(fixture("real-vbz.pod5"))?;
+    let index = reader.build_index()?;
+    assert_eq!(index.len(), 7);
+
+    let all: Vec<ReadId> = reader
+        .reads()
+        .map(|result| Ok(ReadId(*result?.read_id()?.as_bytes())))
+        .collect::<Result<_, Box<dyn std::error::Error>>>()?;
+
+    let absent: ReadId = "ffffffff-ffff-ffff-ffff-ffffffffffff".parse()?;
+    // Reverse order, a duplicate, and one id that is not in the file.
+    let wanted = [all[6], all[1], all[6], absent, all[3]];
+    let query = reader.query(&index, wanted);
+    assert_eq!(query.missing(), &[absent]);
+
+    let found: Vec<ReadId> = query
+        .map(|result| Ok(ReadId(*result?.read_id()?.as_bytes())))
+        .collect::<Result<_, Box<dyn std::error::Error>>>()?;
+    assert_eq!(found, vec![all[1], all[3], all[6]]);
+    Ok(())
+}
+
+#[test]
+fn read_ids_parse_and_display_round_trip() {
+    use pod5::read::ReadId;
+
+    let text = "00000000-0000-4000-8000-000000000001";
+    let id: ReadId = text.parse().unwrap();
+    assert_eq!(id.to_string(), text);
+    assert_eq!(
+        "00000000000040008000000000000001"
+            .parse::<ReadId>()
+            .unwrap(),
+        id
+    );
+    for bad in [
+        "",
+        "xyz",
+        "00000000-0000-4000-8000-00000000000g",
+        "00000000+0000-4000-8000-000000000001",
+    ] {
+        assert!(bad.parse::<ReadId>().is_err(), "{bad}");
+    }
+}

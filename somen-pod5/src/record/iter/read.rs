@@ -102,7 +102,7 @@ impl<M: ConcurrencyMode> ReadTableIter<M> {
         }
     }
 
-    fn record_at(
+    pub(crate) fn record_at(
         &mut self,
         index: FileRowIndex,
     ) -> Result<ReadRecord<M::InitialReferenceModel<ReadColumns>>, TableAccessError> {

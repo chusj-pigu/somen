@@ -25,5 +25,8 @@ Without `SOMEN_BENCH_POD5` the bench uses the small `real-vbz.pod5` fixture.
 | `reader/iterate_reads_fields` | 1.59 s | 1.9 ms |
 | `reader/iterate_signal_rows_decode` | panicked | 4.18 s (8.7 s with ruzstd) |
 
+| `reader/build_index` | - | 7.4 ms |
+| `reader/query_every_7th_read_reversed` (2,858 ids) | - | 2.5 ms |
+
 Signal decode is now bounded by the scalar SVB16 loop and libzstd. SIMD is
 tracked separately.

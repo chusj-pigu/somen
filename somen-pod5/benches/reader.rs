@@ -58,6 +58,29 @@ fn bench_reader(c: &mut Criterion) {
         })
     });
 
+    group.bench_function("build_index", |b| {
+        let reader = Builder::default().build_from_path(&path).unwrap();
+        b.iter(|| black_box(reader.build_index().unwrap().len()))
+    });
+
+    group.bench_function("query_every_7th_read_reversed", |b| {
+        let reader = Builder::default().build_from_path(&path).unwrap();
+        let index = reader.build_index().unwrap();
+        let mut ids: Vec<somen_pod5::read::ReadId> = reader
+            .reads()
+            .step_by(7)
+            .map(|r| somen_pod5::read::ReadId(*r.unwrap().read_id().unwrap().as_bytes()))
+            .collect();
+        ids.reverse();
+        b.iter(|| {
+            let mut acc = 0u64;
+            for record in reader.query(&index, ids.iter().copied()) {
+                acc = acc.wrapping_add(u64::from(record.unwrap().channel().unwrap()));
+            }
+            black_box(acc)
+        })
+    });
+
     group.finish();
 }
 

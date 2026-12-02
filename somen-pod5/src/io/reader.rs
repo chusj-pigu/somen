@@ -1308,6 +1308,25 @@ impl<M: ConcurrencyMode> Reader<M> {
         ReadTableIter::new(self.context.clone(), self.read_table().batch_index_lookup())
     }
 
+    /// Builds a read-id index over the read table.
+    ///
+    /// This visits every read once. Reuse the index for several queries.
+    pub fn build_index(&self) -> Result<crate::read::Index, crate::file::table::TableAccessError> {
+        crate::read::Index::build(self.reads())
+    }
+
+    /// Returns the reads with the given ids, in file order.
+    ///
+    /// Ids missing from the file are reported by
+    /// [`Query::missing`](crate::read::Query::missing).
+    pub fn query(
+        &self,
+        index: &crate::read::Index,
+        ids: impl IntoIterator<Item = crate::read::ReadId>,
+    ) -> crate::read::Query<M> {
+        crate::read::Query::new(self.reads(), index, ids)
+    }
+
     /// Returns an iterator over the run-info records, in file order.
     pub fn run_infos(&self) -> RunInfoTableIter<M> {
         RunInfoTableIter::new(
