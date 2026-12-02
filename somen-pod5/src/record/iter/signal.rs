@@ -1,6 +1,6 @@
 use crate::{
     file::{BatchRowIndex, FileRowIndex, table::TableAccessError},
-    io::reader::{BatchRefOf, ConcurrencyMode, InitialBatchRef, Pod5Context},
+    io::reader::{BatchRefOf, ConcurrencyMode, Pod5Context},
     record::{
         SignalBuffer, SignalRecord,
         batch::{BatchIndexLookup, columns::SignalColumns},
@@ -57,6 +57,7 @@ pub trait SignalIterContract<M: ConcurrencyMode>:
 
 /// Iterates individual signal-table rows in file-row order.
 pub struct SignalIter<M: ConcurrencyMode> {
+    cursor: crate::record::iter::BatchCursor<M, SignalColumns>,
     context: M::RefCounted<Pod5Context<M>>,
     lookup: M::RefCounted<BatchIndexLookup>,
     next: u64,
@@ -73,35 +74,19 @@ impl<M: ConcurrencyMode> SignalIter<M> {
             context,
             lookup,
             next: 0,
+            cursor: crate::record::iter::BatchCursor::new(),
         }
     }
 
     fn record_at(
-        &self,
+        &mut self,
         index: FileRowIndex,
     ) -> Result<SignalRecord<M::InitialReferenceModel<SignalColumns>>, TableAccessError> {
-        let batch_index = self
-            .lookup
-            .search(index)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let (batch_start, _) = self
-            .lookup
-            .get(batch_index)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let row = index
-            .local(batch_start)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let batch = self
-            .context
-            .batch_registry()
-            .load_signal_batch(batch_index)
-            .map_err(TableAccessError::from)?;
-        let shared =
-            <BatchRefOf<M, SignalColumns> as InitialBatchRef<SignalColumns>>::share(Ok(batch));
-        let source =
-            <BatchRefOf<M, SignalColumns> as InitialBatchRef<SignalColumns>>::from_shared(shared)
-                .map_err(|_| TableAccessError::ReferenceConstruction)?;
-        Ok(SignalRecord::new(source, BatchRowIndex::new(row.value())))
+        let context_ref = &self.context;
+        let (source, row) = self.cursor.locate(&self.lookup, index, |batch_index| {
+            context_ref.batch_registry().load_signal_batch(batch_index)
+        })?;
+        Ok(SignalRecord::new(source, row))
     }
 }
 

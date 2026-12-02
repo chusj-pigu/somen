@@ -1,8 +1,8 @@
 use crate::{
     file::{BatchRowIndex, FileRowIndex, table::TableAccessError},
     io::reader::{
-        BatchRefOf, ConcurrencyMode, InitialBatchRef, Pod5Context, Pod5ContextHandle,
-        Pod5ContextHandleOf, ReferenceModel,
+        BatchRefOf, ConcurrencyMode, Pod5Context, Pod5ContextHandle, Pod5ContextHandleOf,
+        ReferenceModel,
     },
     record::{
         RunInfoRecord,
@@ -67,6 +67,7 @@ pub trait RunInfoTableIterContract<M: ConcurrencyMode>:
 
 /// Iterates run-info records in file-row order.
 pub struct RunInfoTableIter<M: ConcurrencyMode> {
+    cursor: crate::record::iter::BatchCursor<M, RunInfoColumns>,
     context: M::RefCounted<Pod5Context<M>>,
     lookup: M::RefCounted<BatchIndexLookup>,
     next: u64,
@@ -83,42 +84,24 @@ impl<M: ConcurrencyMode> RunInfoTableIter<M> {
             context,
             lookup,
             next: 0,
+            cursor: crate::record::iter::BatchCursor::new(),
         }
     }
 
     fn record_at(
-        &self,
+        &mut self,
         index: FileRowIndex,
     ) -> Result<RunInfoRecord<M::InitialReferenceModel<RunInfoColumns>>, TableAccessError> {
-        let batch_index = self
-            .lookup
-            .search(index)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let (batch_start, _) = self
-            .lookup
-            .get(batch_index)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let row = index
-            .local(batch_start)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let batch = self
-            .context
-            .batch_registry()
-            .load_run_info_batch(batch_index)
-            .map_err(TableAccessError::from)?;
-        let shared =
-            <BatchRefOf<M, RunInfoColumns> as InitialBatchRef<RunInfoColumns>>::share(Ok(batch));
-        let source =
-            <BatchRefOf<M, RunInfoColumns> as InitialBatchRef<RunInfoColumns>>::from_shared(shared)
-                .map_err(|_| TableAccessError::ReferenceConstruction)?;
+        let context_ref = &self.context;
+        let (source, row) = self.cursor.locate(&self.lookup, index, |batch_index| {
+            context_ref
+                .batch_registry()
+                .load_run_info_batch(batch_index)
+        })?;
         let context = <<M::InitialReferenceModel<RunInfoColumns> as ReferenceModel>::Pod5ContextHandle as Pod5ContextHandle<M>>::new(
             self.context.clone(),
         );
-        Ok(RunInfoRecord::new(
-            source,
-            BatchRowIndex::new(row.value()),
-            context,
-        ))
+        Ok(RunInfoRecord::new(source, row, context))
     }
 }
 

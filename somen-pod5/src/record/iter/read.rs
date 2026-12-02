@@ -1,8 +1,8 @@
 use crate::{
     file::{BatchRowIndex, FileRowIndex, table::TableAccessError},
     io::reader::{
-        BatchRefOf, ConcurrencyMode, InitialBatchRef, Pod5Context, Pod5ContextHandle,
-        Pod5ContextHandleOf, ReferenceModel,
+        BatchRefOf, ConcurrencyMode, Pod5Context, Pod5ContextHandle, Pod5ContextHandleOf,
+        ReferenceModel,
     },
     record::{
         ReadRecord,
@@ -68,6 +68,7 @@ pub trait ReadTableIterContract<M: ConcurrencyMode>:
 
 /// Iterates read records in file-row order.
 pub struct ReadTableIter<M: ConcurrencyMode> {
+    cursor: crate::record::iter::BatchCursor<M, ReadColumns>,
     context: M::RefCounted<Pod5Context<M>>,
     lookup: M::RefCounted<BatchIndexLookup>,
     next: u64,
@@ -85,6 +86,7 @@ impl<M: ConcurrencyMode> ReadTableIter<M> {
             context,
             lookup,
             next: 0,
+            cursor: crate::record::iter::BatchCursor::new(),
             acquisition_id: None,
         }
     }
@@ -101,37 +103,17 @@ impl<M: ConcurrencyMode> ReadTableIter<M> {
     }
 
     fn record_at(
-        &self,
+        &mut self,
         index: FileRowIndex,
     ) -> Result<ReadRecord<M::InitialReferenceModel<ReadColumns>>, TableAccessError> {
-        let batch_index = self
-            .lookup
-            .search(index)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let (batch_start, _) = self
-            .lookup
-            .get(batch_index)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let row = index
-            .local(batch_start)
-            .ok_or(TableAccessError::RowOutOfBounds(index))?;
-        let batch = self
-            .context
-            .batch_registry()
-            .load_read_batch(batch_index)
-            .map_err(TableAccessError::from)?;
-        let shared = <BatchRefOf<M, ReadColumns> as InitialBatchRef<ReadColumns>>::share(Ok(batch));
-        let source =
-            <BatchRefOf<M, ReadColumns> as InitialBatchRef<ReadColumns>>::from_shared(shared)
-                .map_err(|_| TableAccessError::ReferenceConstruction)?;
+        let context_ref = &self.context;
+        let (source, row) = self.cursor.locate(&self.lookup, index, |batch_index| {
+            context_ref.batch_registry().load_read_batch(batch_index)
+        })?;
         let context = <<M::InitialReferenceModel<ReadColumns> as ReferenceModel>::Pod5ContextHandle as Pod5ContextHandle<M>>::new(
             self.context.clone(),
         );
-        Ok(ReadRecord::new(
-            source,
-            BatchRowIndex::new(row.value()),
-            context,
-        ))
+        Ok(ReadRecord::new(source, row, context))
     }
 }
 
