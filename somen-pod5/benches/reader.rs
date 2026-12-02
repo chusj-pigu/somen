@@ -9,14 +9,7 @@ use std::{
 };
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use somen_pod5::{
-    file::{
-        backend::Pod5Contract,
-        table::backend::{ReadTableContract, SignalTableContract},
-    },
-    io::reader::ReaderBuilder,
-    record::contracts::{ReadRecordContract, SignalRecordContract},
-};
+use somen_pod5::io::reader::Builder;
 
 fn input() -> PathBuf {
     std::env::var_os("SOMEN_BENCH_POD5")
@@ -34,14 +27,14 @@ fn bench_reader(c: &mut Criterion) {
     group.sample_size(10);
 
     group.bench_function("open", |b| {
-        b.iter(|| black_box(ReaderBuilder::new().open_local(&path).unwrap()))
+        b.iter(|| black_box(Builder::default().build_from_path(&path).unwrap()))
     });
 
     group.bench_function("iterate_reads_fields", |b| {
-        let reader = ReaderBuilder::new().open_local(&path).unwrap();
+        let reader = Builder::default().build_from_path(&path).unwrap();
         b.iter(|| {
             let mut acc = 0u64;
-            for read in ReadTableContract::iter(reader.pod5().read_table()).unwrap() {
+            for read in reader.reads() {
                 let read = read.unwrap();
                 acc = acc
                     .wrapping_add(u64::from(read.channel().unwrap()))
@@ -53,10 +46,10 @@ fn bench_reader(c: &mut Criterion) {
     });
 
     group.bench_function("iterate_signal_rows_decode", |b| {
-        let reader = ReaderBuilder::new().open_local(&path).unwrap();
+        let reader = Builder::default().build_from_path(&path).unwrap();
         b.iter(|| {
             let mut acc = 0i64;
-            for row in SignalTableContract::iter(reader.pod5().signal_table()).unwrap() {
+            for row in reader.signal_rows() {
                 let row = row.unwrap();
                 let signal = row.signal().unwrap();
                 acc = acc.wrapping_add(signal.iter().map(|&s| i64::from(s)).sum::<i64>());

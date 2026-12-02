@@ -283,14 +283,9 @@ impl<R: ReferenceModel> Record<R> for RunInfoRecord<R> {
     }
 }
 
-impl<R: ReferenceModel> RunInfoRecordContract<R> for RunInfoRecord<R> {
-    type ReadIter = ReadTableIter<R::ConcurrencyMode>;
-
-    type SignalBufferIter = ReadSignalBufferIter<R::ConcurrencyMode>;
-
-    type RunInfoError = RunInfoError;
-
-    fn reads(&self) -> Result<Self::ReadIter, RunInfoError> {
+impl<R: ReferenceModel> RunInfoRecord<R> {
+    /// Returns the reads whose `run_info` identifier matches this acquisition.
+    pub fn reads(&self) -> Result<ReadTableIter<R::ConcurrencyMode>, RunInfoError> {
         let acquisition_id = self.acquisition_id()?.to_owned();
         let context = self.pod5_context_handle.ref_counted();
         Ok(context
@@ -298,117 +293,232 @@ impl<R: ReferenceModel> RunInfoRecordContract<R> for RunInfoRecord<R> {
             .read_iter_for_acquisition(context.clone(), acquisition_id))
     }
 
-    fn signal_buffers(&self) -> Result<Self::SignalBufferIter, RunInfoError> {
+    /// Returns read-level signal buffers for reads in this acquisition.
+    pub fn signal_buffers(&self) -> Result<ReadSignalBufferIter<R::ConcurrencyMode>, RunInfoError> {
         Ok(ReadSignalBufferIter::new(self.reads()?))
     }
 
-    fn acquisition_id(&self) -> Result<&str, RunInfoError> {
+    /// Returns the stored down-casted acquisition identifier.
+    pub fn acquisition_id(&self) -> Result<&str, RunInfoError> {
         self.unpack_strict(
             self.source.acquisition_id_column(),
             RunInfoColumnError::AcquisitionId,
         )
     }
 
-    fn acquisition_start_time(&self) -> Result<i64, RunInfoError> {
+    /// Returns the stored down-casted acquisition start time.
+    pub fn acquisition_start_time(&self) -> Result<i64, RunInfoError> {
         self.unpack_strict(
             self.source.acquisition_start_time_column(),
             RunInfoColumnError::AcquisitionStartTime,
         )
     }
 
-    fn adc_max(&self) -> Result<i16, RunInfoError> {
+    /// Returns the stored down-casted maximum ADC value.
+    pub fn adc_max(&self) -> Result<i16, RunInfoError> {
         self.unpack_strict(self.source.adc_max_column(), RunInfoColumnError::AdcMax)
     }
 
-    fn adc_min(&self) -> Result<i16, RunInfoError> {
+    /// Returns the stored down-casted minimum ADC value.
+    pub fn adc_min(&self) -> Result<i16, RunInfoError> {
         self.unpack_strict(self.source.adc_min_column(), RunInfoColumnError::AdcMin)
     }
 
-    fn context_tags(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {
+    /// Returns the stored down-casted run context tags.
+    pub fn context_tags(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {
         self.unpack(self.source.context_tags_column())
     }
 
-    fn experiment_name(&self) -> Result<Option<&str>, RunInfoError> {
+    /// Returns the stored down-casted experiment name.
+    pub fn experiment_name(&self) -> Result<Option<&str>, RunInfoError> {
         self.unpack(self.source.experiment_name_column())
     }
 
-    fn flow_cell_id(&self) -> Result<&str, RunInfoError> {
+    /// Returns the stored down-casted flow cell identifier.
+    pub fn flow_cell_id(&self) -> Result<&str, RunInfoError> {
         self.unpack_strict(
             self.source.flow_cell_id_column(),
             RunInfoColumnError::FlowCellId,
         )
     }
 
-    fn flow_cell_product_code(&self) -> Result<&str, RunInfoError> {
+    /// Returns the stored down-casted flow cell product code.
+    pub fn flow_cell_product_code(&self) -> Result<&str, RunInfoError> {
         self.unpack_strict(
             self.source.flow_cell_product_code_column(),
             RunInfoColumnError::FlowCellProductCode,
         )
     }
 
-    fn protocol_name(&self) -> Result<Option<&str>, RunInfoError> {
+    /// Returns the stored down-casted protocol name.
+    pub fn protocol_name(&self) -> Result<Option<&str>, RunInfoError> {
         self.unpack(self.source.protocol_name_column())
     }
 
-    fn protocol_run_id(&self) -> Result<&str, RunInfoError> {
+    /// Returns the stored down-casted protocol run identifier.
+    pub fn protocol_run_id(&self) -> Result<&str, RunInfoError> {
         self.unpack_strict(
             self.source.protocol_run_id_column(),
             RunInfoColumnError::ProtocolRunId,
         )
     }
 
-    fn protocol_start_time(&self) -> Result<i64, RunInfoError> {
+    /// Returns the stored down-casted protocol start time.
+    pub fn protocol_start_time(&self) -> Result<i64, RunInfoError> {
         self.unpack_strict(
             self.source.protocol_start_time_column(),
             RunInfoColumnError::ProtocolStartTime,
         )
     }
 
-    fn sample_id(&self) -> Result<Option<&str>, RunInfoError> {
+    /// Returns the stored down-casted sample identifier.
+    pub fn sample_id(&self) -> Result<Option<&str>, RunInfoError> {
         self.unpack(self.source.sample_id_column())
     }
 
-    fn sample_rate(&self) -> Result<u16, RunInfoError> {
+    /// Returns the stored down-casted acquisition sample rate.
+    pub fn sample_rate(&self) -> Result<u16, RunInfoError> {
         self.unpack_strict(
             self.source.sample_rate_column(),
             RunInfoColumnError::SampleRate,
         )
     }
 
-    fn sequencing_kit(&self) -> Result<&str, RunInfoError> {
+    /// Returns the stored down-casted sequencing kit.
+    pub fn sequencing_kit(&self) -> Result<&str, RunInfoError> {
         self.unpack_strict(
             self.source.sequencing_kit_column(),
             RunInfoColumnError::SequencingKit,
         )
     }
 
-    fn sequencer_position(&self) -> Result<&str, RunInfoError> {
+    /// Returns the stored down-casted sequencer position.
+    pub fn sequencer_position(&self) -> Result<&str, RunInfoError> {
         self.unpack_strict(
             self.source.sequencer_position_column(),
             RunInfoColumnError::SequencerPosition,
         )
     }
 
-    fn sequencer_position_type(&self) -> Result<Option<&str>, RunInfoError> {
+    /// Returns the stored down-casted sequencer position type.
+    pub fn sequencer_position_type(&self) -> Result<Option<&str>, RunInfoError> {
         self.unpack(self.source.sequencer_position_type_column())
     }
 
-    fn software(&self) -> Result<Option<&str>, RunInfoError> {
+    /// Returns the stored down-casted acquisition software description.
+    pub fn software(&self) -> Result<Option<&str>, RunInfoError> {
         self.unpack(self.source.software_column())
     }
 
-    fn system_name(&self) -> Result<Option<&str>, RunInfoError> {
+    /// Returns the stored down-casted system name.
+    pub fn system_name(&self) -> Result<Option<&str>, RunInfoError> {
         self.unpack(self.source.system_name_column())
     }
 
-    fn system_type(&self) -> Result<&str, RunInfoError> {
+    /// Returns the stored down-casted system type.
+    pub fn system_type(&self) -> Result<&str, RunInfoError> {
         self.unpack_strict(
             self.source.system_type_column(),
             RunInfoColumnError::SystemType,
         )
     }
 
-    fn tracking_id(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {
+    /// Returns the stored down-casted run tracking information.
+    pub fn tracking_id(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {
         self.unpack(self.source.tracking_id_column())
+    }
+}
+
+impl<R: ReferenceModel> RunInfoRecordContract<R> for RunInfoRecord<R> {
+    type ReadIter = ReadTableIter<R::ConcurrencyMode>;
+    type SignalBufferIter = ReadSignalBufferIter<R::ConcurrencyMode>;
+    type RunInfoError = RunInfoError;
+
+    fn reads(&self) -> Result<ReadTableIter<R::ConcurrencyMode>, RunInfoError> {
+        RunInfoRecord::reads(self)
+    }
+
+    fn signal_buffers(&self) -> Result<ReadSignalBufferIter<R::ConcurrencyMode>, RunInfoError> {
+        RunInfoRecord::signal_buffers(self)
+    }
+
+    fn acquisition_id(&self) -> Result<&str, RunInfoError> {
+        RunInfoRecord::acquisition_id(self)
+    }
+
+    fn acquisition_start_time(&self) -> Result<i64, RunInfoError> {
+        RunInfoRecord::acquisition_start_time(self)
+    }
+
+    fn adc_max(&self) -> Result<i16, RunInfoError> {
+        RunInfoRecord::adc_max(self)
+    }
+
+    fn adc_min(&self) -> Result<i16, RunInfoError> {
+        RunInfoRecord::adc_min(self)
+    }
+
+    fn context_tags(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {
+        RunInfoRecord::context_tags(self)
+    }
+
+    fn experiment_name(&self) -> Result<Option<&str>, RunInfoError> {
+        RunInfoRecord::experiment_name(self)
+    }
+
+    fn flow_cell_id(&self) -> Result<&str, RunInfoError> {
+        RunInfoRecord::flow_cell_id(self)
+    }
+
+    fn flow_cell_product_code(&self) -> Result<&str, RunInfoError> {
+        RunInfoRecord::flow_cell_product_code(self)
+    }
+
+    fn protocol_name(&self) -> Result<Option<&str>, RunInfoError> {
+        RunInfoRecord::protocol_name(self)
+    }
+
+    fn protocol_run_id(&self) -> Result<&str, RunInfoError> {
+        RunInfoRecord::protocol_run_id(self)
+    }
+
+    fn protocol_start_time(&self) -> Result<i64, RunInfoError> {
+        RunInfoRecord::protocol_start_time(self)
+    }
+
+    fn sample_id(&self) -> Result<Option<&str>, RunInfoError> {
+        RunInfoRecord::sample_id(self)
+    }
+
+    fn sample_rate(&self) -> Result<u16, RunInfoError> {
+        RunInfoRecord::sample_rate(self)
+    }
+
+    fn sequencing_kit(&self) -> Result<&str, RunInfoError> {
+        RunInfoRecord::sequencing_kit(self)
+    }
+
+    fn sequencer_position(&self) -> Result<&str, RunInfoError> {
+        RunInfoRecord::sequencer_position(self)
+    }
+
+    fn sequencer_position_type(&self) -> Result<Option<&str>, RunInfoError> {
+        RunInfoRecord::sequencer_position_type(self)
+    }
+
+    fn software(&self) -> Result<Option<&str>, RunInfoError> {
+        RunInfoRecord::software(self)
+    }
+
+    fn system_name(&self) -> Result<Option<&str>, RunInfoError> {
+        RunInfoRecord::system_name(self)
+    }
+
+    fn system_type(&self) -> Result<&str, RunInfoError> {
+        RunInfoRecord::system_type(self)
+    }
+
+    fn tracking_id(&self) -> Result<Option<FlatMap<'_>>, RunInfoError> {
+        RunInfoRecord::tracking_id(self)
     }
 }

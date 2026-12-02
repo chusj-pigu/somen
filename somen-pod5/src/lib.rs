@@ -14,4 +14,9 @@ extern crate core;
 compile_error!("This crate only supports Windows and Unix-based operating systems.");
 pub mod file;
 pub mod io;
+pub mod read;
 pub mod record;
+pub mod run_info;
+pub mod signal;
+
+pub use self::io::Reader;

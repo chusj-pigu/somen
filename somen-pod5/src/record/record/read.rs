@@ -281,13 +281,14 @@ impl<R: ReferenceModel> Record<R> for ReadRecord<R> {
     }
 }
 
-impl<R: ReferenceModel> ReadRecordContract<R> for ReadRecord<R> {
-    type SignalBuffer =
-        SignalBuffer<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>>;
-
-    type ReadError = ReadError;
-
-    fn signals(&self) -> Result<Self::SignalBuffer, ReadError> {
+impl<R: ReferenceModel> ReadRecord<R> {
+    /// Returns the [`SignalBuffer`](Self::SignalBuffer) of the read.
+    pub fn signals(
+        &self,
+    ) -> Result<
+        SignalBuffer<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>>,
+        ReadError,
+    > {
         let uuid = self.read_id()?;
         let decoder: &Pod5Context<R::ConcurrencyMode> = self.pod5_context_handle.deref();
         decoder
@@ -296,104 +297,229 @@ impl<R: ReferenceModel> ReadRecordContract<R> for ReadRecord<R> {
             .map_err(ReadError::DecoderError)
     }
 
-    fn read_id(&self) -> Result<Uuid<'_>, ReadError> {
+    /// The unique alphanumeric string identifying the specific read event.
+    pub fn read_id(&self) -> Result<Uuid<'_>, ReadError> {
         self.unpack_strict(self.source.read_id_column(), ReadColumnError::ReadId)?
             .map_err(ReadError::InvalidUUIDLength)
     }
 
-    fn signal_row_indexes(&self) -> Result<&[u64], ReadError> {
+    /// The row indexes to the associated signal records.
+    pub fn signal_row_indexes(&self) -> Result<&[u64], ReadError> {
         self.unpack_strict(self.source.signal_column(), ReadColumnError::Signal)
     }
 
-    fn channel(&self) -> Result<u16, ReadError> {
+    /// The hardware sequencer channel identifier.
+    pub fn channel(&self) -> Result<u16, ReadError> {
         self.unpack_strict(self.source.channel_column(), ReadColumnError::Channel)
     }
 
-    fn well(&self) -> Result<u8, ReadError> {
+    /// The hardware pore well location identifier.
+    pub fn well(&self) -> Result<u8, ReadError> {
         self.unpack_strict(self.source.well_column(), ReadColumnError::Well)
     }
 
-    fn pore_type(&self) -> Result<Option<&str>, ReadError> {
+    /// The programmatic or state classification of the pore.
+    pub fn pore_type(&self) -> Result<Option<&str>, ReadError> {
         self.unpack(self.source.pore_type_column())
     }
 
-    fn calibration_offset(&self) -> Result<f32, ReadError> {
+    /// Digitisation offset scalar applied to normalize raw signal integers.
+    pub fn calibration_offset(&self) -> Result<f32, ReadError> {
         self.unpack_strict(
             self.source.calibration_offset_column(),
             ReadColumnError::CalibrationOffset,
         )
     }
 
-    fn calibration_scale(&self) -> Result<f32, ReadError> {
+    /// Scaling range factor applied to normalize raw signal integers.
+    pub fn calibration_scale(&self) -> Result<f32, ReadError> {
         self.unpack_strict(
             self.source.calibration_scale_column(),
             ReadColumnError::CalibrationScale,
         )
     }
 
-    fn read_number(&self) -> Result<u32, ReadError> {
+    /// Chronological execution index number of this read sequence.
+    pub fn read_number(&self) -> Result<u32, ReadError> {
         self.unpack_strict(
             self.source.read_number_column(),
             ReadColumnError::ReadNumber,
         )
     }
 
-    fn start(&self) -> Result<u64, ReadError> {
+    /// Absolute starting point (in samples) relative to the stream beginning.
+    pub fn start(&self) -> Result<u64, ReadError> {
         self.unpack_strict(self.source.start_column(), ReadColumnError::Start)
     }
 
-    fn median_before(&self) -> Result<Option<f32>, ReadError> {
+    /// Contextual baseline median signal sequence captured prior to read activity.
+    pub fn median_before(&self) -> Result<Option<f32>, ReadError> {
         self.unpack(self.source.median_before_column())
     }
 
-    fn tracked_scaling_scale(&self) -> Result<Option<f32>, ReadError> {
+    /// Dynamic scale variance adaptation tracking used by basecallers.
+    pub fn tracked_scaling_scale(&self) -> Result<Option<f32>, ReadError> {
         self.unpack(self.source.tracked_scaling_scale_column())
     }
 
-    fn tracked_scaling_shift(&self) -> Result<Option<f32>, ReadError> {
+    /// Dynamic local shift drift adaptation tracking used by basecallers.
+    pub fn tracked_scaling_shift(&self) -> Result<Option<f32>, ReadError> {
         self.unpack(self.source.tracked_scaling_shift_column())
     }
 
-    fn predicted_scaling_scale(&self) -> Result<Option<f32>, ReadError> {
+    /// Mathematically predicted scale properties for mapping algorithms.
+    pub fn predicted_scaling_scale(&self) -> Result<Option<f32>, ReadError> {
         self.unpack(self.source.predicted_scaling_scale_column())
     }
 
-    fn predicted_scaling_shift(&self) -> Result<Option<f32>, ReadError> {
+    /// Mathematically predicted offset shift properties for mapping algorithms.
+    pub fn predicted_scaling_shift(&self) -> Result<Option<f32>, ReadError> {
         self.unpack(self.source.predicted_scaling_shift_column())
     }
 
-    fn num_reads_since_mux_change(&self) -> Result<Option<u32>, ReadError> {
+    /// Tally counts of distinct reads completed since the latest physical mux change.
+    pub fn num_reads_since_mux_change(&self) -> Result<Option<u32>, ReadError> {
         self.unpack(self.source.num_reads_since_mux_change_column())
     }
 
-    fn time_since_mux_change(&self) -> Result<Option<f32>, ReadError> {
+    /// Exact running time elapsed since the physical mux layout transitioned.
+    pub fn time_since_mux_change(&self) -> Result<Option<f32>, ReadError> {
         self.unpack(self.source.time_since_mux_change_column())
     }
 
-    fn num_minknow_events(&self) -> Result<Option<u64>, ReadError> {
+    /// Total count of discrete internal MinKNOW capture cycle notifications.
+    pub fn num_minknow_events(&self) -> Result<Option<u64>, ReadError> {
         self.unpack(self.source.num_minknow_events_column())
     }
 
-    fn end_reason(&self) -> Result<Option<&str>, ReadError> {
+    /// Reason description detailing why the signal acquisition phase halted.
+    pub fn end_reason(&self) -> Result<Option<&str>, ReadError> {
         self.unpack(self.source.end_reason_column())
     }
 
-    fn end_reason_forced(&self) -> Result<Option<bool>, ReadError> {
+    /// Indicates if data capture termination was forcefully overridden by system policy.
+    pub fn end_reason_forced(&self) -> Result<Option<bool>, ReadError> {
         self.unpack(self.source.end_reason_forced_column())
     }
 
-    fn run_info(&self) -> Result<&str, ReadError> {
+    /// Unique key referencing parent context details in global metadata arrays.
+    pub fn run_info(&self) -> Result<&str, ReadError> {
         self.unpack_strict(self.source.run_info_column(), ReadColumnError::RunInfo)
     }
 
-    fn num_samples(&self) -> Result<u64, ReadError> {
+    /// Grand total size bounds of signal items present within the `Read`.
+    pub fn num_samples(&self) -> Result<u64, ReadError> {
         self.unpack_strict(
             self.source.num_samples_column(),
             ReadColumnError::NumSamples,
         )
     }
 
-    fn open_pore_level(&self) -> Result<Option<f32>, ReadError> {
+    /// Metric score recording stable non-blocked open channel flow levels.
+    pub fn open_pore_level(&self) -> Result<Option<f32>, ReadError> {
         self.unpack(self.source.open_pore_level_column())
+    }
+}
+
+impl<R: ReferenceModel> ReadRecordContract<R> for ReadRecord<R> {
+    type SignalBuffer =
+        SignalBuffer<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>>;
+    type ReadError = ReadError;
+
+    fn signals(
+        &self,
+    ) -> Result<
+        SignalBuffer<<R::ConcurrencyMode as ConcurrencyMode>::InitialReferenceModel<SignalColumns>>,
+        ReadError,
+    > {
+        ReadRecord::signals(self)
+    }
+
+    fn read_id(&self) -> Result<Uuid<'_>, ReadError> {
+        ReadRecord::read_id(self)
+    }
+
+    fn signal_row_indexes(&self) -> Result<&[u64], ReadError> {
+        ReadRecord::signal_row_indexes(self)
+    }
+
+    fn channel(&self) -> Result<u16, ReadError> {
+        ReadRecord::channel(self)
+    }
+
+    fn well(&self) -> Result<u8, ReadError> {
+        ReadRecord::well(self)
+    }
+
+    fn pore_type(&self) -> Result<Option<&str>, ReadError> {
+        ReadRecord::pore_type(self)
+    }
+
+    fn calibration_offset(&self) -> Result<f32, ReadError> {
+        ReadRecord::calibration_offset(self)
+    }
+
+    fn calibration_scale(&self) -> Result<f32, ReadError> {
+        ReadRecord::calibration_scale(self)
+    }
+
+    fn read_number(&self) -> Result<u32, ReadError> {
+        ReadRecord::read_number(self)
+    }
+
+    fn start(&self) -> Result<u64, ReadError> {
+        ReadRecord::start(self)
+    }
+
+    fn median_before(&self) -> Result<Option<f32>, ReadError> {
+        ReadRecord::median_before(self)
+    }
+
+    fn tracked_scaling_scale(&self) -> Result<Option<f32>, ReadError> {
+        ReadRecord::tracked_scaling_scale(self)
+    }
+
+    fn tracked_scaling_shift(&self) -> Result<Option<f32>, ReadError> {
+        ReadRecord::tracked_scaling_shift(self)
+    }
+
+    fn predicted_scaling_scale(&self) -> Result<Option<f32>, ReadError> {
+        ReadRecord::predicted_scaling_scale(self)
+    }
+
+    fn predicted_scaling_shift(&self) -> Result<Option<f32>, ReadError> {
+        ReadRecord::predicted_scaling_shift(self)
+    }
+
+    fn num_reads_since_mux_change(&self) -> Result<Option<u32>, ReadError> {
+        ReadRecord::num_reads_since_mux_change(self)
+    }
+
+    fn time_since_mux_change(&self) -> Result<Option<f32>, ReadError> {
+        ReadRecord::time_since_mux_change(self)
+    }
+
+    fn num_minknow_events(&self) -> Result<Option<u64>, ReadError> {
+        ReadRecord::num_minknow_events(self)
+    }
+
+    fn end_reason(&self) -> Result<Option<&str>, ReadError> {
+        ReadRecord::end_reason(self)
+    }
+
+    fn end_reason_forced(&self) -> Result<Option<bool>, ReadError> {
+        ReadRecord::end_reason_forced(self)
+    }
+
+    fn run_info(&self) -> Result<&str, ReadError> {
+        ReadRecord::run_info(self)
+    }
+
+    fn num_samples(&self) -> Result<u64, ReadError> {
+        ReadRecord::num_samples(self)
+    }
+
+    fn open_pore_level(&self) -> Result<Option<f32>, ReadError> {
+        ReadRecord::open_pore_level(self)
     }
 }

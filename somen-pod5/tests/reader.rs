@@ -1,4 +1,4 @@
-//! Opens the real POD5 fixtures through the public `ReaderBuilder`.
+//! Opens the real POD5 fixtures through the public `Builder`.
 //!
 //! Expected values come from `tests/fixtures/expected.json`, produced by the
 //! reference pod5 implementation. File bytes are never compared because pod5
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use somen_pod5::{
     file::ContainerError,
-    io::reader::{OpenError, ReaderBuilder},
+    io::reader::{Builder, OpenError},
 };
 
 const FIXTURES: [&str; 2] = ["real-vbz.pod5", "real-uncompressed.pod5"];
@@ -35,7 +35,7 @@ fn scratch_copy(name: &str, bytes: &[u8]) -> PathBuf {
 #[test]
 fn opens_real_fixtures_in_both_modes() {
     for name in FIXTURES {
-        let local = ReaderBuilder::new().open_local(fixture(name)).unwrap();
+        let local = Builder::default().build_from_path(fixture(name)).unwrap();
         assert_eq!(local.pod5_version(), "0.3.36");
         assert_eq!(local.file_identifier().len(), 36);
         assert!(!local.software().is_empty());
@@ -61,7 +61,10 @@ fn opens_real_fixtures_in_both_modes() {
             SIGNAL
         );
 
-        let concurrent = ReaderBuilder::new().open_concurrent(fixture(name)).unwrap();
+        let concurrent = Builder::default()
+            .concurrent()
+            .build_from_path(fixture(name))
+            .unwrap();
         assert_eq!(concurrent.file_identifier(), local.file_identifier());
         assert_eq!(concurrent.read_table().num_rows(), READ.1);
         std::thread::scope(|scope| {
@@ -72,7 +75,7 @@ fn opens_real_fixtures_in_both_modes() {
 
 #[test]
 fn missing_file_is_an_io_error() {
-    let error = ReaderBuilder::new().open_local(fixture("does-not-exist.pod5"));
+    let error = Builder::default().build_from_path(fixture("does-not-exist.pod5"));
     assert!(matches!(error, Err(OpenError::Io(_))));
 }
 
@@ -83,7 +86,7 @@ fn truncated_and_corrupt_files_return_errors() {
         let path = scratch_copy(&format!("truncated-{len}.pod5"), &bytes[..len]);
         assert!(
             matches!(
-                ReaderBuilder::new().open_local(&path),
+                Builder::default().build_from_path(&path),
                 Err(OpenError::Container(_))
             ),
             "truncation to {len} bytes"
@@ -94,7 +97,7 @@ fn truncated_and_corrupt_files_return_errors() {
     corrupt[0] ^= 0xff;
     let path = scratch_copy("bad-signature.pod5", &corrupt);
     assert!(matches!(
-        ReaderBuilder::new().open_local(&path),
+        Builder::default().build_from_path(&path),
         Err(OpenError::Container(ContainerError::BadSignature))
     ));
 
@@ -103,7 +106,7 @@ fn truncated_and_corrupt_files_return_errors() {
     corrupt[24] ^= 0xff;
     let path = scratch_copy("bad-table.pod5", &corrupt);
     assert!(matches!(
-        ReaderBuilder::new().open_local(&path),
+        Builder::default().build_from_path(&path),
         Err(OpenError::Table { .. })
     ));
 }
@@ -126,7 +129,7 @@ fn every_batch_decodes_with_expected_row_counts() {
     }
 
     for name in FIXTURES {
-        let reader = ReaderBuilder::new().open_local(fixture(name)).unwrap();
+        let reader = Builder::default().build_from_path(fixture(name)).unwrap();
         let pod5 = reader.pod5();
         let run_info = pod5.run_info_table();
         let read = pod5.read_table();
@@ -234,10 +237,13 @@ fn table_records_iterate_and_preserve_real_fixture_relationships() {
     }
 
     for name in FIXTURES {
-        let local = ReaderBuilder::new().open_local(fixture(name)).unwrap();
+        let local = Builder::default().build_from_path(fixture(name)).unwrap();
         assert_tables!(local);
 
-        let concurrent = ReaderBuilder::new().open_concurrent(fixture(name)).unwrap();
+        let concurrent = Builder::default()
+            .concurrent()
+            .build_from_path(fixture(name))
+            .unwrap();
         assert_tables!(concurrent);
     }
 }
@@ -251,7 +257,7 @@ fn signal_rows_decode_on_demand_and_match_uncompressed_fixture() {
     };
 
     fn rows(name: &str) -> Vec<Vec<i16>> {
-        let reader = ReaderBuilder::new().open_local(fixture(name)).unwrap();
+        let reader = Builder::default().build_from_path(fixture(name)).unwrap();
         SignalTableContract::iter(reader.pod5().signal_table())
             .unwrap()
             .map(|row| {

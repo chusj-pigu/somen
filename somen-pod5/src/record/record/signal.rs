@@ -231,13 +231,15 @@ impl<R: ReferenceModel> Record<R> for SignalRecord<R> {
     }
 }
 
-impl<R: ReferenceModel> SignalRecordContract<R> for SignalRecord<R> {
-    fn read_id(&self) -> Result<Uuid<'_>, SignalError> {
+impl<R: ReferenceModel> SignalRecord<R> {
+    /// The unique alphanumeric string identifying the specific read event.
+    pub fn read_id(&self) -> Result<Uuid<'_>, SignalError> {
         self.unpack_strict(self.source.read_id_column(), SignalColumnError::ReadId)?
             .map_err(SignalError::InvalidUUIDLength)
     }
 
-    fn signal(&self) -> Result<&[i16], SignalError> {
+    /// The row indexes to the associated signal records.
+    pub fn signal(&self) -> Result<&[i16], SignalError> {
         match self.signal_data {
             SignalData::DecompressedVBZ(ref data) => Ok(data),
             SignalData::Error(e) => Err(e),
@@ -254,8 +256,23 @@ impl<R: ReferenceModel> SignalRecordContract<R> for SignalRecord<R> {
         }
     }
 
-    fn samples(&self) -> Result<u32, SignalError> {
+    /// Number of signal items present within the `Signal`.
+    pub fn samples(&self) -> Result<u32, SignalError> {
         self.unpack_strict(self.source.samples_column(), SignalColumnError::Signal)
+    }
+}
+
+impl<R: ReferenceModel> SignalRecordContract<R> for SignalRecord<R> {
+    fn read_id(&self) -> Result<Uuid<'_>, SignalError> {
+        SignalRecord::read_id(self)
+    }
+
+    fn signal(&self) -> Result<&[i16], SignalError> {
+        SignalRecord::signal(self)
+    }
+
+    fn samples(&self) -> Result<u32, SignalError> {
+        SignalRecord::samples(self)
     }
 }
 

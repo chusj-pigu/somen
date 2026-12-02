@@ -2,7 +2,7 @@
 //!
 //! Consolidates the remaining real-file validation from somen-2n3 (prefetch
 //! bounds), somen-57l (corrupt / wrong schemas), and somen-2ej (nested Arrow
-//! decoding) by stressing the public `ReaderBuilder` with corrupted and
+//! decoding) by stressing the public `Builder` with corrupted and
 //! truncated copies of the committed fixtures. File bytes are never compared;
 //! expected values come from `tests/fixtures/expected.json`.
 //!
@@ -24,7 +24,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use somen_pod5::io::reader::{HintLookahead, HintThreshold, OpenError, ReaderBuilder};
+use somen_pod5::io::reader::{Builder, HintLookahead, HintThreshold, OpenError};
 
 const FIXTURES: [&str; 2] = ["real-vbz.pod5", "real-uncompressed.pod5"];
 
@@ -65,7 +65,7 @@ fn arrow_markers(bytes: &[u8]) -> Vec<usize> {
 /// Opens `path` catching panics. Returns `Err(())` if opening panicked.
 fn open_no_panic(path: &Path) -> Result<Result<(), OpenError>, ()> {
     catch_unwind(AssertUnwindSafe(|| {
-        ReaderBuilder::new().open_local(path).map(|_| ())
+        Builder::default().build_from_path(path).map(|_| ())
     }))
     .map_err(|_| ())
 }
@@ -94,7 +94,7 @@ fn assert_corruption_safe(
     }
     std::fs::write(scratch, &corrupt).unwrap();
     match catch_unwind(AssertUnwindSafe(|| {
-        ReaderBuilder::new().open_local(scratch).map(|_| ())
+        Builder::default().build_from_path(scratch).map(|_| ())
     })) {
         Ok(_) => None,
         Err(payload) => Some(format!(
@@ -114,7 +114,7 @@ fn corrupt_batch_length_surfaces_table_error() {
     let path = scratch_copy("known-bug-31525.pod5", &corrupt);
     // Expected behavior once fixed: typed error, no panic.
     assert!(matches!(
-        ReaderBuilder::new().open_local(&path),
+        Builder::default().build_from_path(&path),
         Err(OpenError::Table { .. })
     ));
 }
@@ -130,7 +130,7 @@ fn corrupt_buffer_metadata_surfaces_table_error() {
         let path = scratch_copy(&format!("known-bug-{offset}.pod5"), &corrupt);
         // Expected behavior once fixed: typed error, no panic.
         assert!(matches!(
-            ReaderBuilder::new().open_local(&path),
+            Builder::default().build_from_path(&path),
             Err(OpenError::Table { .. })
         ));
     }
@@ -141,8 +141,11 @@ fn corrupt_buffer_metadata_surfaces_table_error() {
 #[test]
 fn real_fixtures_open_locally_and_concurrently() {
     for name in FIXTURES {
-        ReaderBuilder::new().open_local(fixture(name)).unwrap();
-        ReaderBuilder::new().open_concurrent(fixture(name)).unwrap();
+        Builder::default().build_from_path(fixture(name)).unwrap();
+        Builder::default()
+            .concurrent()
+            .build_from_path(fixture(name))
+            .unwrap();
     }
 }
 
@@ -278,13 +281,19 @@ fn synthetic_arrow_files_are_rejected_as_containers() {
 fn concurrent_open_from_eight_threads() {
     for name in FIXTURES {
         let path = fixture(name);
-        let baseline = ReaderBuilder::new().open_concurrent(&path).unwrap();
+        let baseline = Builder::default()
+            .concurrent()
+            .build_from_path(&path)
+            .unwrap();
         std::thread::scope(|scope| {
             let handles: Vec<_> = (0..8)
                 .map(|_| {
                     let path = &path;
                     scope.spawn(move || {
-                        let reader = ReaderBuilder::new().open_concurrent(path).unwrap();
+                        let reader = Builder::default()
+                            .concurrent()
+                            .build_from_path(path)
+                            .unwrap();
                         (
                             reader.file_identifier().to_owned(),
                             reader.pod5_version().to_owned(),
@@ -327,7 +336,7 @@ mod backend {
     #[test]
     fn batch_access_bounds_are_errors() {
         for name in FIXTURES {
-            let reader = ReaderBuilder::new().open_local(fixture(name)).unwrap();
+            let reader = Builder::default().build_from_path(fixture(name)).unwrap();
             let pod5 = reader.pod5();
 
             macro_rules! check {
@@ -385,10 +394,10 @@ mod backend {
             HintThreshold::new(HintThreshold::MAX).unwrap(),
         ] {
             for name in FIXTURES {
-                let reader = ReaderBuilder::new()
+                let reader = Builder::default()
                     .hint_lookahead(lookahead)
                     .hint_threshold(threshold)
-                    .open_local(fixture(name))
+                    .build_from_path(fixture(name))
                     .unwrap();
                 let pod5 = reader.pod5();
                 let last_run_info = BatchIndex::new(RUN_INFO.0 as u32 - 1);
@@ -415,7 +424,10 @@ mod backend {
     #[test]
     fn concurrent_batch_iteration_is_consistent() {
         for name in FIXTURES {
-            let reader = ReaderBuilder::new().open_concurrent(fixture(name)).unwrap();
+            let reader = Builder::default()
+                .concurrent()
+                .build_from_path(fixture(name))
+                .unwrap();
             std::thread::scope(|scope| {
                 let handles: Vec<_> = (0..8)
                     .map(|_| {

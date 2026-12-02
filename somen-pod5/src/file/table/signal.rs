@@ -115,6 +115,10 @@ impl<M: ConcurrencyMode> SignalTable<M> {
         self.batch_index_lookup.total_rows()
     }
 
+    pub(crate) fn batch_index_lookup(&self) -> M::RefCounted<BatchIndexLookup> {
+        self.batch_index_lookup.clone()
+    }
+
     /// Returns the file-absolute byte range of a batch.
     ///
     /// IPC block offsets are relative to the embedded table, while memory-map

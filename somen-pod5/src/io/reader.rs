@@ -666,11 +666,12 @@ mod internal {
     }
 }
 
+pub use self::internal::{Atomic, ConcurrencyMode, Local};
+
 #[cfg(feature = "backend")]
 pub use self::internal::{
-    ArcBatchRef, Atomic, BatchRef, BatchRefOf, ConcurrencyMode, ErrorRefOf, GuardBatchRef,
-    GuardErrorRef, InitialBatchRef, Local, Pod5ContextHandleOf, RcBatchRef, RcErrorRef,
-    ReferenceModel,
+    ArcBatchRef, BatchRef, BatchRefOf, ErrorRefOf, GuardBatchRef, GuardErrorRef, InitialBatchRef,
+    Pod5ContextHandleOf, RcBatchRef, RcErrorRef, ReferenceModel,
 };
 use crate::file::distribution::BatchRegistry;
 use crate::file::{
@@ -682,18 +683,19 @@ use crate::file::{
 use crate::io::decoder::SignalDecoder;
 use crate::io::mmap::Mmap;
 use crate::record::batch::TableName;
+use crate::record::iter::{ReadTableIter, RunInfoTableIter, SignalIter};
 use std::error::Error;
 use std::fmt;
 use std::fmt::{Display, Formatter};
 use std::fs::File;
+use std::marker::PhantomData;
 use std::path::Path;
 
 #[cfg(not(feature = "backend"))]
 pub(crate) use self::internal::{
-    ArcBatchRef, ArcModel, Atomic, BatchRef, BatchRefOf, ConcurrencyMode, ErrorRefOf,
-    GuardBatchRef, GuardErrorRef, GuardModel, InitialBatchRef, Local, Pod5Context,
-    Pod5ContextHandle, Pod5ContextHandleOf, RcBatchRef, RcErrorRef, RcModel, RefCounted,
-    ReferenceModel,
+    ArcBatchRef, ArcModel, BatchRef, BatchRefOf, ErrorRefOf, GuardBatchRef, GuardErrorRef,
+    GuardModel, InitialBatchRef, Pod5Context, Pod5ContextHandle, Pod5ContextHandleOf, RcBatchRef,
+    RcErrorRef, RcModel, RefCounted, ReferenceModel,
 };
 
 pub(crate) use self::internal::WeakRefCounted;
@@ -1072,36 +1074,48 @@ impl HintLookahead {
 /// Configures and opens a POD5 file.
 ///
 /// ```no_run
-/// use somen_pod5::io::reader::ReaderBuilder;
+/// use somen_pod5::io::reader::Builder;
 ///
-/// let reader = ReaderBuilder::new().open_local("reads.pod5")?;
+/// let reader = Builder::default().build_from_path("reads.pod5")?;
 /// println!("{} reads", reader.read_table().num_rows());
 /// # Ok::<(), somen_pod5::io::reader::OpenError>(())
 /// ```
 #[derive(Debug, Clone, Copy)]
-pub struct ReaderBuilder {
+pub struct Builder<M: ConcurrencyMode = Local> {
     page_size: Option<PageSize>,
     hint_threshold: HintThreshold,
     hint_lookahead: HintLookahead,
+    _mode: PhantomData<M>,
 }
 
-impl Default for ReaderBuilder {
+impl Default for Builder<Local> {
+    /// Returns a single-threaded builder with default prefetch settings and
+    /// the operating system's page size.
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ReaderBuilder {
-    /// Returns a builder with default prefetch settings and the operating
-    /// system's page size.
-    pub fn new() -> Self {
         Self {
             page_size: None,
             hint_threshold: HintThreshold::new(1).expect("1 is a valid threshold"),
             hint_lookahead: HintLookahead::new(1).expect("1 is a valid lookahead"),
+            _mode: PhantomData,
         }
     }
+}
 
+impl Builder<Local> {
+    /// Builds a reader whose records can be shared across threads.
+    ///
+    /// The default single-threaded reader avoids atomic reference counting.
+    pub fn concurrent(self) -> Builder<Atomic> {
+        Builder {
+            page_size: self.page_size,
+            hint_threshold: self.hint_threshold,
+            hint_lookahead: self.hint_lookahead,
+            _mode: PhantomData,
+        }
+    }
+}
+
+impl<M: ConcurrencyMode> Builder<M> {
     /// Overrides the page size used for memory-map hints.
     pub fn page_size(mut self, page_size: PageSize) -> Self {
         self.page_size = Some(page_size);
@@ -1120,17 +1134,10 @@ impl ReaderBuilder {
         self
     }
 
-    /// Opens `path` for single-threaded reading.
-    pub fn open_local(self, path: impl AsRef<Path>) -> Result<Reader<Local>, OpenError> {
-        self.open(path)
-    }
-
-    /// Opens `path` for reading shared across threads.
-    pub fn open_concurrent(self, path: impl AsRef<Path>) -> Result<Reader<Atomic>, OpenError> {
-        self.open(path)
-    }
-
-    fn open<M: ConcurrencyMode>(self, path: impl AsRef<Path>) -> Result<Reader<M>, OpenError> {
+    /// Opens and memory-maps the POD5 file at `path`.
+    ///
+    /// The footer and table schemas are validated before this returns.
+    pub fn build_from_path(self, path: impl AsRef<Path>) -> Result<Reader<M>, OpenError> {
         let page_size = match self.page_size {
             Some(page_size) => page_size,
             None => PageSize::initialize().map_err(OpenError::PageSize)?,
@@ -1239,7 +1246,7 @@ impl Error for OpenError {
 ///
 /// `M` selects single-threaded ([`Local`]) or thread-shared ([`Atomic`])
 /// reference counting for the batches handed out by the reader.
-pub struct Reader<M: ConcurrencyMode> {
+pub struct Reader<M: ConcurrencyMode = Local> {
     pod5: M::RefCounted<Pod5<M>>,
     context: M::RefCounted<Pod5Context<M>>,
     file_identifier: String,
@@ -1261,6 +1268,32 @@ impl<M: ConcurrencyMode> Reader<M> {
     /// Returns the signal table.
     pub fn signal_table(&self) -> &SignalTable<M> {
         self.pod5.signal_table()
+    }
+
+    /// Returns an iterator over the read records, in file order.
+    ///
+    /// Each record batch is decoded once and shared by its records.
+    pub fn reads(&self) -> ReadTableIter<M> {
+        ReadTableIter::new(self.context.clone(), self.read_table().batch_index_lookup())
+    }
+
+    /// Returns an iterator over the run-info records, in file order.
+    pub fn run_infos(&self) -> RunInfoTableIter<M> {
+        RunInfoTableIter::new(
+            self.context.clone(),
+            self.run_info_table().batch_index_lookup(),
+        )
+    }
+
+    /// Returns an iterator over the raw signal-table rows, in file order.
+    ///
+    /// Most callers want a read's signal instead. This is for tooling that
+    /// works with signal chunks directly.
+    pub fn signal_rows(&self) -> SignalIter<M> {
+        SignalIter::new(
+            self.context.clone(),
+            self.signal_table().batch_index_lookup(),
+        )
     }
 
     /// Returns the file identifier shared by the footer and every table.
@@ -1357,18 +1390,21 @@ mod lookahead_tests {
     #[test]
     fn reader_context_reacquires_batches_in_local_and_atomic_modes() {
         let path = fixture("real-vbz.pod5");
-        let local = ReaderBuilder::new().open_local(&path).unwrap();
+        let local = Builder::default().build_from_path(&path).unwrap();
         assert_read_batch_is_repeatable(&local);
 
-        let concurrent = ReaderBuilder::new().open_concurrent(&path).unwrap();
+        let concurrent = Builder::default()
+            .concurrent()
+            .build_from_path(&path)
+            .unwrap();
         assert_read_batch_is_repeatable(&concurrent);
     }
 
     #[test]
     fn table_context_slots_do_not_create_a_strong_reference_cycle() {
         let weak_context = {
-            let reader = ReaderBuilder::new()
-                .open_local(fixture("real-vbz.pod5"))
+            let reader = Builder::default()
+                .build_from_path(fixture("real-vbz.pod5"))
                 .unwrap();
             let (_, weak_context) = reader.context.clone().downgrade();
             assert!(reader.signal_table().context().is_some());

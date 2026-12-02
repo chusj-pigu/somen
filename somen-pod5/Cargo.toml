@@ -35,7 +35,6 @@ criterion = { version = "0.7", default-features = false, features = ["cargo_benc
 [[bench]]
 name = "reader"
 harness = false
-required-features = ["backend"]
 
 [lints]
 workspace = true

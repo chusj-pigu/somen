@@ -12,7 +12,7 @@ uv run --python 3.13 --with pod5==0.3.36 somen-pod5/benches/generate_large.py /p
 Run:
 
 ```sh
-SOMEN_BENCH_POD5=/path/to/bench.pod5 cargo bench -p somen-pod5 --features backend
+SOMEN_BENCH_POD5=/path/to/bench.pod5 cargo bench -p somen-pod5
 ```
 
 Without `SOMEN_BENCH_POD5` the bench uses the small `real-vbz.pod5` fixture.
