@@ -46,3 +46,42 @@ fn concurrent_reader_is_opt_in() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(reader.reads().count(), 7);
     Ok(())
 }
+
+#[test]
+fn public_errors_are_thread_safe_and_convert_to_io() {
+    fn check<E: std::error::Error + Send + Sync + 'static>()
+    where
+        std::io::Error: From<E>,
+    {
+    }
+    check::<pod5::io::reader::OpenError>();
+    check::<pod5::read::Error>();
+    check::<pod5::run_info::Error>();
+    check::<pod5::signal::Error>();
+    check::<pod5::file::table::TableAccessError>();
+}
+
+#[test]
+fn open_error_does_not_repeat_its_cause() {
+    let error = Builder::default()
+        .build_from_path(fixture("does-not-exist.pod5"))
+        .err()
+        .unwrap();
+    let top = error.to_string();
+    let cause = std::error::Error::source(&error).unwrap().to_string();
+    assert!(!top.contains(&cause), "{top:?} repeats {cause:?}");
+    assert_eq!(
+        std::io::Error::from(error).kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
+#[test]
+fn io_result_functions_can_use_question_mark() -> std::io::Result<()> {
+    let reader = Builder::default().build_from_path(fixture("real-vbz.pod5"))?;
+    for result in reader.reads() {
+        let record = result?;
+        let _ = record.channel()?;
+    }
+    Ok(())
+}

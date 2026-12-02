@@ -20,3 +20,23 @@ pub mod run_info;
 pub mod signal;
 
 pub use self::io::Reader;
+
+/// Converts public error types into `std::io::Error` with kind `InvalidData`,
+/// so `?` works in functions returning `io::Result` (ADR 0001 section 6).
+macro_rules! into_io_error {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl From<$ty> for std::io::Error {
+            fn from(error: $ty) -> Self {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+            }
+        }
+    )+};
+}
+
+into_io_error!(
+    file::table::TableAccessError,
+    record::ReadError,
+    record::RunInfoError,
+    record::SignalError,
+    record::batch::BatchError,
+);

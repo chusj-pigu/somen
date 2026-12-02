@@ -1219,13 +1219,25 @@ pub enum OpenError {
 impl Display for OpenError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io(error) => write!(f, "I/O error: {error}"),
-            Self::PageSize(error) => write!(f, "page size error: {error}"),
-            Self::Container(error) => write!(f, "invalid POD5 container: {error}"),
-            Self::Table { table, source } => write!(f, "invalid {table} table: {source}"),
+            // Causes are exposed through `Error::source`, not repeated here.
+            Self::Io(_) => f.write_str("I/O error"),
+            Self::PageSize(_) => f.write_str("page size error"),
+            Self::Container(_) => f.write_str("invalid POD5 container"),
+            Self::Table { table, .. } => write!(f, "invalid {table} table"),
             Self::MetadataMismatch { table, detail } => {
                 write!(f, "{table} table metadata mismatch: {detail}")
             }
+        }
+    }
+}
+
+impl From<OpenError> for std::io::Error {
+    /// Keeps the original kind for I/O failures and uses `InvalidData` for
+    /// everything else, so `?` works in functions returning `io::Result`.
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::Io(error) => error,
+            other => std::io::Error::new(std::io::ErrorKind::InvalidData, other),
         }
     }
 }
