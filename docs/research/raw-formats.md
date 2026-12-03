@@ -210,6 +210,25 @@ Decisions:
   `zstd-sys` compiles the vendored C source statically, so static musl
   builds still work, but it needs a C compiler. That is the one exception
   to "no C libraries", shared with somen-pod5.
+- The `rust-zstd` feature (somen-pod5 and somen-slow5) switches to
+  `libzstd-rs-sys` 0.0.1-prerelease.2, the Trifecta Tech Foundation's Rust
+  port of libzstd, through `zstd` 0.14's `rust-backend`. All tests pass
+  with it, including the POD5 reference-reader and VBZ cases. Measured
+  against C libzstd 1.6.0, interleaved runs on a noisy shared VM:
+
+  | Workload | Rust port / C |
+  | --- | --- |
+  | BLOW5 scan, metadata only (zstd dominated), 15 rounds | 0.88 to 1.01 (median of paired ratios) |
+  | BLOW5 scan, full decode, 15 rounds | 0.95 to 1.01 |
+  | POD5 full signal decode, 3 rounds | 0.96 (median) |
+  | zstd level 1 compression of a record, best of 3 | 1.05 to 1.10 |
+
+  Decompression is at parity within the run-to-run noise (about 10 to
+  20 percent here). Compression is about 5 to 10 percent slower. Caveat:
+  on x86-64 Unix the port still assembles one file
+  (`huf_decompress_amd64.S`) with `cc`, so it removes the C sources but
+  not the need for a C toolchain there. It stays opt-in until upstream
+  leaves prerelease.
 - zlib uses `flate2` with its default pure-Rust `miniz_oxide` backend.
   The `zlib-rs` backend measured no faster on this data.
 

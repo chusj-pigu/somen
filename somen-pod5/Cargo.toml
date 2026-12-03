@@ -16,11 +16,14 @@ arrow = "59.0.0"
 flatbuffers = "25.12.19"
 memmap2 = "0.9.11"
 uuid = { version = "1.29.3", features = ["v4"] }
-zstd = "0.13.3"
+zstd = "0.14.5"
 
 [features]
 default = []
 backend = []
+# Use libzstd-rs-sys, the Trifecta Tech Foundation's Rust port of zstd,
+# instead of compiling the C library. Experimental (prerelease upstream).
+rust-zstd = ["zstd/rust-backend"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.186"

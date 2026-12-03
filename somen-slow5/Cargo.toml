@@ -14,7 +14,13 @@ publish = false
 flate2 = "1.1"
 somen-core = { path = "../somen-core" }
 svb = "0.3.1"
-zstd = "0.13.3"
+zstd = "0.14.5"
+
+[features]
+default = []
+# Use libzstd-rs-sys, the Trifecta Tech Foundation's Rust port of zstd,
+# instead of compiling the C library. Experimental (prerelease upstream).
+rust-zstd = ["zstd/rust-backend"]
 
 [dev-dependencies]
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }

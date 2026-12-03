@@ -131,5 +131,20 @@ fn bench_record(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_signal, bench_record);
+/// Record compression at slow5lib's default zstd level (1), for the writer
+/// and for comparing zstd backends (`--features rust-zstd`).
+fn bench_record_compress(c: &mut Criterion) {
+    let mut group = c.benchmark_group("record_zstd_compress");
+    for n in [4_000usize, 50_000] {
+        let raw = svb_zd_payload(&signal(n));
+        group.throughput(Throughput::Bytes(raw.len() as u64));
+        let mut cctx = zstd::bulk::Compressor::new(1).unwrap();
+        group.bench_with_input(BenchmarkId::new("zstd_reused_ctx", n), &n, |b, _| {
+            b.iter(|| cctx.compress(black_box(&raw)).unwrap())
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_signal, bench_record, bench_record_compress);
 criterion_main!(benches);
