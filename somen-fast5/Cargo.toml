@@ -1,0 +1,17 @@
+[package]
+name = "somen-fast5"
+version = "0.1.0"
+authors = ["Selik Wilhelm-Landry <selik.wilhelm.landry@gmail.com>"]
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "FAST5 (HDF5) nanopore signal reader (scaffold, read-only)"
+repository = "https://github.com/chusj-pigu/somen"
+categories = ["parser-implementations", "science::bioinformatics"]
+publish = false
+
+# The HDF5 backend is chosen by the somen-ikx.9 spike (see ADR 0002).
+[dependencies]
+
+[lints]
+workspace = true

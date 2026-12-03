@@ -1,5 +1,5 @@
 [workspace]
-members = ["somen-pod5"]
+members = ["somen-core", "somen-fast5", "somen-pod5", "somen-slow5"]
 resolver = "3"
 
 [workspace.package]

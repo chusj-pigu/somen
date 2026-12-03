@@ -1,0 +1,16 @@
+[package]
+name = "somen-core"
+version = "0.1.0"
+authors = ["Selik Wilhelm-Landry <selik.wilhelm.landry@gmail.com>"]
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Shared types for nanopore raw signal formats: format detection and calibration"
+repository = "https://github.com/chusj-pigu/somen"
+categories = ["science::bioinformatics"]
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

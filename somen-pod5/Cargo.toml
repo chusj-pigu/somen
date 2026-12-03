@@ -6,7 +6,6 @@ license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "POD5 format Reader and Writer"
-homepage = "https://github.com/chusj-pigu/somen"
 repository = "https://github.com/chusj-pigu/somen"
 documentation = "https://docs.rs/somen-pod5"
 categories = ["parser-implementations", "science::bioinformatics"]

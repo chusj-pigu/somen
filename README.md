@@ -7,8 +7,18 @@ Oxford Nanopore raw signal format. Its API follows the reader and writer
 conventions of [noodles] where they fit POD5's memory-mapped, Arrow-based
 layout.
 
-The crate lives in [`somen-pod5`](somen-pod5). The command-line tool built on
-it is [nagashi].
+The command-line tool built on it is [nagashi].
+
+| Crate | Status |
+| --- | --- |
+| [`somen-pod5`](somen-pod5) | POD5 read and write |
+| [`somen-core`](somen-core) | Format detection and calibration shared by all formats |
+| [`somen-slow5`](somen-slow5) | SLOW5/BLOW5: scaffold, header parsing only |
+| [`somen-fast5`](somen-fast5) | FAST5 (read-only): scaffold, layout only |
+
+The plan for FAST5 and SLOW5/BLOW5 is in
+[ADR 0002](docs/adr/0002-raw-format-crates.md), with format notes in
+[docs/research/raw-formats.md](docs/research/raw-formats.md).
 
 somen's API is still considered experimental. Some read and signal codec
 operations are not yet implemented, so do not rely on it for production POD5
