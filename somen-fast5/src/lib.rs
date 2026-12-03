@@ -14,9 +14,9 @@
 //!
 //! FAST5 signal datasets are chunked HDF5 datasets compressed either with
 //! gzip (HDF5 filter 1, older files) or VBZ (registered HDF5 filter 32020,
-//! the MinKNOW default since 2019). VBZ is the same codec POD5 uses, so the
-//! reader decodes it with somen's own VBZ decoder instead of the ONT HDF5
-//! plugin.
+//! the MinKNOW default since 2019). Each VBZ chunk is a 4-byte size header
+//! followed by the same VBZ stream POD5 uses, so the reader decodes it with
+//! somen's own VBZ decoder instead of the ONT HDF5 plugin.
 
 pub mod layout;
 

@@ -1,7 +1,9 @@
 # Raw nanopore signal formats: research notes
 
-Status: research, December 2026. Feeds [ADR 0002](../adr/0002-raw-format-crates.md)
-and the bd epic `somen-ikx`.
+Status: research, December 2026, reviewed against primary sources on
+2026-12-03 (see [Review against primary sources](#review-against-primary-sources)).
+Feeds [ADR 0002](../adr/0002-raw-format-crates.md) (Accepted) and the bd epic
+`somen-ikx`.
 
 somen reads and writes POD5. Users also hold FAST5 archives and SLOW5/BLOW5
 files, and want to inspect and convert them with the same tools (Nagashi).
@@ -32,22 +34,31 @@ Writing FAST5 has no audience.
 
 **Structure.** HDF5. Two layouts:
 
-- *Multi-read* (MinKNOW 18.x onwards, up to 4000 reads per file): one
+- *Multi-read* (from about September 2018, up to 4000 reads per file): one
   `read_<uuid>` group per read at the root, each with `Raw` (read attributes
   and the `Signal` int16 dataset), `channel_id` (calibration), and
-  run-wide `context_tags` and `tracking_id` groups that are usually hard
-  links to the first read's groups.
-- *Single-read* (older): `Raw/Reads/Read_<n>/Signal` plus
-  `UniqueGlobalKey/{channel_id,context_tags,tracking_id}`.
+  run-wide `context_tags` and `tracking_id` groups that are usually links
+  to the first read's groups. The root has `file_version` ("2.0" to "2.3"
+  seen) and, from 2.2, `file_type = "multi-read"`. Each read group carries
+  `run_id` and, from 2.2, `pore_type`.
+- *Single-read* (older, no longer written by ONT): `Raw/Reads/Read_<n>/Signal`
+  plus `UniqueGlobalKey/{channel_id,context_tags,tracking_id}`. `pod5
+  convert fast5` refuses these; users must run `ont_fast5_api`'s
+  `single_to_multi_fast5` first. Reading them directly is a somen extra.
 - Either may carry `Analyses/` (basecalls, events). Out of scope.
 
 See `somen-fast5/src/layout.rs` for the paths and attribute names.
 
 **Compression.** `Signal` is a chunked dataset with either gzip (HDF5
-filter 1) or VBZ (registered filter 32020, parameters
-`0,0,2,1,1` = version, padding, 2-byte integers, zig-zag on, zstd level 1).
-VBZ in FAST5 is the same codec as POD5's, so somen's existing VBZ decoder
-applies once the HDF5 layer hands over the raw chunk bytes.
+filter 1) or VBZ (registered filter 32020). The filter's client values are
+`vbz_version, padding, integer_size, zig_zag, zstd_level`, normally
+`0,0,2,1,1`. Each compressed chunk is a 4-byte little-endian original size in
+bytes (`VbzSizedHeader`) followed by the zstd frame of 16-bit StreamVByte
+zig-zag deltas. That inner stream is POD5's VBZ codec, so somen's decoder
+applies after stripping the 4-byte header. VBZ version 1 (half-byte and
+zero-byte coding) exists in the plugin but is not what MinKNOW wrote. The
+reader should reject it with a clear error until a sample appears.
+Chunks are independent: zig-zag delta restarts at each chunk.
 
 **Rust options.**
 
@@ -69,35 +80,78 @@ Compare signal and metadata against `pod5 convert fast5` output.
 
 **Status.** Active community format (Gamaarachchi et al., Nature
 Biotechnology 2022; slow5tools, Genome Biology 2023; ex-zd compression,
-Genome Research 2025). slow5lib 1.3.x is current. Used by Buttery-eel,
-f5c, Sigfish and others, and by ENA submissions.
+Genome Research 2025). slow5lib 1.5.0 (August 2026) is current. Used by
+Buttery-eel, f5c, Sigfish and others, and by ENA submissions.
+
+**Versions.** The spec document is v1.0.0, but slow5lib still writes file
+version 0.2.0 and treats 1.0.0 as equal to 0.2.0 on read. Read anything up
+to 1.0.0, write 0.2.0 so older slow5lib builds accept our files.
 
 **Structure.** A header then one record per read. SLOW5 is TSV text, BLOW5
 its binary equivalent (the SAM/BAM relationship).
 
 - Header: `#slow5_version`, `#num_read_groups`, then `@attribute` lines with
-  one column per read group (run). Read groups play the role of POD5 run
-  info.
+  one column per read group (run), `.` where a group lacks the attribute.
+  The last two header lines are always `#` column types then `#` column
+  names. Read groups play the role of POD5 run info; a record's
+  `read_group` is a 0-based index into the header columns.
 - Record primary fields: `read_id`, `read_group`, `digitisation`, `offset`,
   `range`, `sampling_rate`, `len_raw_signal`, `raw_signal`.
-- Auxiliary fields, declared by `#type` and `#name` header lines: commonly
-  `channel_number` (string), `median_before`, `read_number`, `start_mux`,
-  `start_time`, `end_reason` (enum), plus anything else.
-- BLOW5 binary layout: a fixed 68-byte prefix (magic `BLOW5\x01`, version,
-  record compression byte, read group count, signal compression byte,
-  padding, header text length), the header text, length-prefixed records,
-  and the end marker `5WOLB`. Little-endian throughout. Implemented in
-  `somen-slow5/src/header.rs`.
-- Random access via a separate `<file>.idx` (read id to offset and size).
+- Auxiliary fields, declared by `#type` and `#name` header lines, in any
+  order: commonly `channel_number` (char*), `median_before` (double),
+  `read_number` (int32), `start_mux` (uint8), `start_time` (uint64),
+  `end_reason` (enum). POD5-derived files add `tracked_scaling_*`,
+  `predicted_scaling_*` (float), `num_reads_since_mux_change` (uint32),
+  `time_since_mux_change` (float) and `num_minknow_events` (uint64).
+- Types: signed and unsigned 8 to 64-bit integers, float, double, char, and
+  1D arrays of each (`char*` is a string), plus `enum{a,b,c}` (8-bit, values
+  by declaration order). Missing values are `.` in SLOW5 and a sentinel in
+  BLOW5: the type's MAX for integers and enum (255), NaN for floats, `\0`
+  for char, length 0 for arrays.
+- BLOW5 file: a fixed 68-byte prefix (magic `BLOW5\x01`; version
+  major, minor, patch; record compression byte; read group count u32; signal
+  compression byte from 0.2.0; zero-filled reserved bytes to offset 63;
+  header text length u32 at offset 64), then the header text, then records,
+  then the end marker `5WOLB`. Little-endian throughout. The header text is
+  the SLOW5 header without its first two lines, which the prefix already
+  holds. The prefix is implemented in `somen-slow5/src/header.rs`.
+- BLOW5 record: a u64 `len_blow5_rec` (bytes of the record as stored, after
+  compression), then the record: read id length u16, read id, read group
+  u32, four f64 (digitisation, offset, range, sampling rate), u64
+  `len_raw_signal`, the signal, then aux fields in header order. Arrays carry
+  a u64 element count first.
+- **Gotcha:** with signal compression, the stored `len_raw_signal` is the
+  compressed signal's length in *bytes*, not the sample count (slow5lib
+  `slow5_rec_to_mem` / `slow5_rec_parse`). The sample count is the u32 at the
+  start of the svb-zd payload. The spec table does not say this. Counting
+  samples therefore needs the record decompressed, though not the signal
+  decoded.
+- Index `<file>.blow5.idx` / `<file>.slow5.idx`: magic `SLOW5IDX\x01`,
+  version (3 bytes), reserved to offset 64, then per read: id length u16,
+  id, offset u64 (of `len_blow5_rec` for BLOW5), size u64 (record + 8 for
+  BLOW5), and the end marker `XDI5WOLS`.
 
-**Compression.** Two layers. The signal is encoded first (`none`, `svb-zd`,
-or `ex-zd` from slow5lib 1.3), then the whole record is compressed (`none`,
-`zlib`, `zstd`). The default is zlib + svb-zd. zstd + svb-zd is close to
-ONT's VBZ but **not byte-compatible**: BLOW5 svb-zd uses 32-bit "classic"
-StreamVByte after widening to i32, VBZ uses 16-bit StreamVByte. A VBZ decoder
-cannot read svb-zd, so converting BLOW5 to POD5 must decode and re-encode
-the signal. ex-zd can be applied after lossy bit reduction. somen should
-read it but not offer the lossy mode.
+**Compression.** Two layers, each record compressed independently so reads
+decode in parallel. The signal is encoded first, then the whole record:
+
+| Byte | Record compression | Signal compression |
+| --- | --- | --- |
+| 0 | none | none |
+| 1 | zlib (zlib-wrapped DEFLATE, default level) | svb-zd |
+| 2 | zstd (one frame with content size) | ex-zd (slow5lib 1.3+) |
+| 250, 251 | slow5lib developer-only hacks, "output files may be useless" | same |
+
+somen treats 250 and 251 like any other unknown byte: a clear error. The
+default is zlib + svb-zd; slow5tools recommends zstd + svb-zd as similar to
+VBZ and slightly smaller and faster.
+
+svb-zd, from slow5lib `ptr_compress_svb_zd`: widen i16 samples to i32,
+zig-zag delta with initial value 0, encode as 32-bit "classic" StreamVByte
+(Lemire), and prefix the u32 element count. POD5's VBZ uses 16-bit
+StreamVByte instead, so **the two are not byte-compatible** even though the
+pipelines look alike: converting BLOW5 to POD5 decodes and re-encodes the
+signal. ex-zd is lossless on its input; slow5tools can apply lossy bit
+reduction before it. somen should read it but not offer the lossy mode.
 
 **Rust options.**
 
@@ -128,55 +182,102 @@ escapepod-rs gives.
 
 ## Field mapping to POD5
 
-To verify against `pod5 convert fast5` / `pod5 convert from_fast5` and
-slow5tools `s2f`/`f2s` during the spikes.
+Checked against pod5's `pod5_convert_from_fast5.py` (FAST5 to POD5) and the
+SLOW5 spec appendix (POD5 to SLOW5 names).
 
 | POD5 | FAST5 | SLOW5 / BLOW5 |
 | --- | --- | --- |
-| read `read_id` | `Raw.read_id` | `read_id` |
-| read `read_number` | `Raw.read_number` | aux `read_number` |
-| read `start_sample` | `Raw.start_time` (samples) | aux `start_time` |
-| read `num_samples` | `Raw.duration` | `len_raw_signal` |
-| read `channel` | `channel_id.channel_number` (string) | aux `channel_number` (string) |
-| read `well` | `Raw.start_mux` | aux `start_mux` |
-| read `median_before` | `Raw.median_before` | aux `median_before` |
-| read `end_reason` | `Raw.end_reason` (enum, newer files) | aux `end_reason` (enum) |
+| read `read_id` | `Raw.read_id` (string UUID) | `read_id` (any string) |
+| read `read_number` | `Raw.read_number` (i32) | aux `read_number` (i32) |
+| read `start_sample` | `Raw.start_time` (u64 samples) | aux `start_time` (u64) |
+| read `num_samples` | `Raw.duration` (u32) | samples in `raw_signal` |
+| read `channel` | `channel_id.channel_number` (string) | aux `channel_number` (char*) |
+| read `well` | `Raw.start_mux` (u8) | aux `start_mux` (u8) |
+| read `pore_type` | read group `pore_type` (2.2+) | none |
+| read `median_before` | `Raw.median_before` (f64) | aux `median_before` |
+| read `end_reason` | `Raw.end_reason` (HDF5 enum, 2.2+) | aux `end_reason` (enum) |
 | read `calibration_offset` | `channel_id.offset` | `offset` |
 | read `calibration_scale` | `channel_id.range / digitisation` | `range / digitisation` |
-| run info `sample_rate` | `channel_id.sampling_rate` (float) | `sampling_rate` (double) |
-| run info `adc_max - adc_min + 1` | `channel_id.digitisation` | `digitisation` |
-| run info `acquisition_id` | `tracking_id.run_id` | header `@run_id` |
-| run info `acquisition_start_time` | `tracking_id.exp_start_time` (ISO 8601) | header `@exp_start_time` |
-| run info `flow_cell_id`, `sample_id`, `protocol_run_id`, ... | `tracking_id.*` | header `@*` |
-| run info `context_tags`, `tracking_id` maps | groups of the same name | header `@*` attributes |
+| read tracked/predicted scaling, mux change counters, `num_minknow_events` | optional `Raw` attributes of the same names | aux fields of the same names |
+| run info `acquisition_id` | read group `run_id`, else `tracking_id.run_id` | `@run_id` (also `@acquisition_id` from POD5) |
+| run info `acquisition_start_time` | `tracking_id.exp_start_time` (ISO 8601) | `@exp_start_time` or `@acquisition_start_time` |
+| run info `protocol_start_time` | `tracking_id.protocol_start_time` | `@protocol_start_time` |
+| run info `sample_rate` | `int(channel_id.sampling_rate)` | `sampling_rate` (per record) |
+| run info `adc_min`, `adc_max` | guessed: digitisation 8192 gives -4096..4095 (MinION), else 0..2047 (PromethION) | `@adc_min`, `@adc_max` if present, else the same guess |
+| run info `protocol_name` | `tracking_id.exp_script_name` | `@exp_script_name` or `@protocol_name` |
+| run info `sequencer_position`, `sequencer_position_type` | `tracking_id.device_id`, `device_type` | old or new name |
+| run info `system_name`, `system_type` | `tracking_id.host_product_serial_number`, `host_product_code` | old or new name |
+| run info `flow_cell_id`, `flow_cell_product_code`, `sample_id`, `protocol_run_id` | `tracking_id.*` | `@*` |
+| run info `sequencing_kit` | `context_tags.sequencing_kit` | `@sequencing_kit` |
+| run info `context_tags`, `tracking_id` maps | all attributes of those groups | all `@` attributes |
 
 Points to watch:
 
-- **Types.** `sampling_rate` is float/double in FAST5 and SLOW5 but `u16` in
-  POD5, and `channel_number` is a string where POD5 has `u16`. Conversion
-  must check that values fit and fail clearly otherwise.
+- **End reasons by label, not number.** FAST5's `end_reason` is an HDF5 enum
+  whose numbering changed between versions: "FAST5 demystified" shows
+  `signal_positive = 4`, while pod5's converter assumes
+  `data_service_unblock_mux_change = 4, signal_positive = 5` and maps by
+  subtracting 1. SLOW5 enum label order also varies by file. somen should
+  read the enum labels from the HDF5 datatype or SLOW5 header and map by
+  name: `partial` becomes `unknown`, everything else by identical name,
+  unknown labels become `unknown` with a warning.
+- **Types.** `sampling_rate` is a float in FAST5 and SLOW5 but `u16` in POD5,
+  and `channel_number` is a string where POD5 has `u16`. Conversion must
+  check that values are integral and fit, and fail clearly otherwise.
+- **Read ids.** POD5 requires UUIDs; SLOW5 allows any string. Converting a
+  non-UUID SLOW5 id to POD5 must fail clearly.
 - **Calibration.** FAST5 and SLOW5 store `digitisation`, `offset` and
   `range`; POD5 stores `offset` and `scale = range / digitisation`.
   `somen_core::Calibration` handles both.
-- **Run info.** FAST5 repeats run metadata per read (hard links in practice).
-  SLOW5 has one column per read group. Both collapse to POD5 run info keyed
-  by `run_id`.
-- **Missing fields.** Older FAST5 lacks `end_reason`. POD5 fields with no
-  source (`predicted_scaling`, `num_minknow_events`, `tracked_scaling`) stay
-  at their defaults, as pod5 convert does.
+- **Run info.** FAST5 repeats run metadata per read (links in practice).
+  SLOW5 has one column per read group and duplicates POD5's renamed keys
+  under both names. Both collapse to POD5 run info keyed by run id.
+- **Defaults.** POD5 fields with no source stay at pod5 convert's defaults:
+  NaN scaling and open-pore levels, zero counters, empty strings, the Unix
+  epoch for missing times.
 
 ## Test data
 
 - BLOW5/SLOW5: slow5tools can generate files in each compression mode from
   POD5 or FAST5 input. Commit small fixtures (a few reads) for each
   combination, plus a checksum manifest.
-- FAST5: real MinKNOW multi-read files with VBZ and gzip, and a single-read
-  file. The pod5 Python package can write FAST5 from POD5 (`pod5 convert
+- FAST5: real MinKNOW multi-read files with VBZ and gzip from file versions
+  2.0 (no `end_reason`), 2.2 and 2.3 (different `end_reason` enums), and a
+  single-read file. The pod5 Python package can write FAST5 from POD5 (`pod5 convert
   to_fast5`), but that needs the VBZ HDF5 plugin. Generate fixtures outside
   the repo and commit only small files.
 - Round-trip checks: POD5 to BLOW5 to POD5 and FAST5 to POD5, compared
   field by field with the reference tools. The `tests/compat` harness in
   somen-pod5 is the pattern.
+
+## Review against primary sources
+
+On 2026-12-03 the notes above were checked against the code and documents
+that define each format, not secondary summaries:
+
+- SLOW5 spec v1.0.0 PDF and summary (slow5specs repo).
+- slow5lib master (1.5.0): `slow5_defs.h`, `slow5_press.c`, `slow5_press.h`,
+  `slow5.c`, `slow5_extra.h`.
+- "FAST5 demystified" (slow5specs repo).
+- nanoporetech/vbz_compression: `vbz.cpp`, `vbz.h`, `vbz_plugin.cpp`.
+- nanoporetech/pod5-file-format: `pod5_convert_from_fast5.py`.
+
+Corrections and additions from that review:
+
+1. BLOW5 `len_raw_signal` holds the compressed byte length when the signal
+   is compressed (not in the spec; in slow5lib).
+2. slow5lib's current file version is still 0.2.0, with 1.0.0 accepted as
+   equal. slow5lib itself is at 1.5.0, not 1.3.
+3. FAST5 VBZ chunks carry a 4-byte original-size header before the VBZ
+   stream; VBZ has versions 0 and 1 selected by the first filter value.
+4. FAST5 end reason numbering differs between file versions, so mapping must
+   use enum labels. pod5's own converter uses a fixed offset instead.
+5. `pod5 convert fast5` supports multi-read files only, detects them by
+   `file_type = "multi-read"` or `read_` groups, and guesses `adc_min` and
+   `adc_max` from digitisation.
+6. slow5lib reserves record and signal compression bytes 250 and 251 for
+   unsupported developer experiments.
+7. The BLOW5 header text omits `#slow5_version` and `#num_read_groups`.
 
 ## Sources
 
@@ -195,3 +296,4 @@ Points to watch:
   `hdf5-metno` on crates.io. `hdf5-reader` and `rust-hdf5` sources were
   inspected for filter-plugin and raw-chunk APIs.
 - rnabioco/escapepod-rs issue 527 (pure-Rust SLOW5/BLOW5 plan).
+- pod5 FAST5 converter: <https://github.com/nanoporetech/pod5-file-format/blob/master/python/pod5/src/pod5/tools/pod5_convert_from_fast5.py>

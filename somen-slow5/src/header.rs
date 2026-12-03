@@ -10,15 +10,18 @@
 //!      9     1  record compression (0 none, 1 zlib, 2 zstd)
 //!     10     4  number of read groups (u32 le)
 //!     14     1  signal compression (0 none, 1 svb-zd, 2 ex-zd), version >= 0.2.0
-//!  15-63        zero padding
+//!  15-63        reserved, zero
 //!     64     4  header text length (u32 le)
-//!     68     n  header text: @attribute lines, then aux field #type and #name lines
+//!     68     n  header text: the SLOW5 header without its #slow5_version and
+//!               #num_read_groups lines (@attribute lines, then #types, #names)
 //! ```
 //!
 //! A SLOW5 file starts with `#slow5_version\t<x.y.z>` and
 //! `#num_read_groups\t<n>` lines. SLOW5 is never compressed.
 //!
-//! All BLOW5 multi-byte numbers are little-endian.
+//! All BLOW5 multi-byte numbers are little-endian. Layout checked against
+//! slow5lib 1.5.0 (`slow5_defs.h`, `slow5_press.c`, `slow5.c`) and the
+//! SLOW5 v1.0.0 specification.
 
 use std::{error, fmt, io};
 
@@ -41,6 +44,21 @@ pub struct Version {
 }
 
 impl Version {
+    /// Newest file version slow5lib reads. The spec document is 1.0.0 while
+    /// slow5lib writes 0.2.0 and treats the two as equal.
+    pub const MAX_SUPPORTED: Version = Version {
+        major: 1,
+        minor: 0,
+        patch: 0,
+    };
+
+    /// File version slow5lib writes, and so the one somen will write.
+    pub const WRITE: Version = Version {
+        major: 0,
+        minor: 2,
+        patch: 0,
+    };
+
     /// First version with the signal compression byte.
     pub const SIGNAL_COMPRESSION: Version = Version {
         major: 0,
@@ -77,6 +95,8 @@ pub enum RecordCompression {
 }
 
 impl RecordCompression {
+    /// Decodes the header byte. slow5lib's developer-only value 250 is
+    /// rejected like any unknown byte.
     fn from_byte(byte: u8) -> Result<Self, HeaderError> {
         match byte {
             0 => Ok(Self::None),
@@ -102,8 +122,12 @@ pub enum SignalCompression {
     /// Uncompressed little-endian i16 samples.
     #[default]
     None,
-    /// StreamVByte (32-bit classic layout) over zig-zag delta values. Not the
-    /// same byte layout as POD5's VBZ, which uses 16-bit StreamVByte.
+    /// Samples widened to i32, zig-zag delta coded from 0, then 32-bit
+    /// classic StreamVByte, prefixed by the u32 sample count. Not the same
+    /// bytes as POD5's VBZ, which uses 16-bit StreamVByte.
+    ///
+    /// With any signal compression, a record's stored `len_raw_signal` is
+    /// the compressed length in bytes, not the sample count.
     SvbZd,
     /// Exception coding over zig-zag deltas (slow5lib 1.3+). Lossless itself;
     /// slow5tools can apply lossy bit reduction before it.
@@ -111,6 +135,8 @@ pub enum SignalCompression {
 }
 
 impl SignalCompression {
+    /// Decodes the header byte. slow5lib's developer-only values 250 and
+    /// 251 are rejected like any unknown byte.
     fn from_byte(byte: u8) -> Result<Self, HeaderError> {
         match byte {
             0 => Ok(Self::None),
@@ -173,6 +199,7 @@ impl Prefix {
             minor: prefix[7],
             patch: prefix[8],
         };
+        check_version(version)?;
         let signal_compression = if version >= Version::SIGNAL_COMPRESSION {
             SignalCompression::from_byte(prefix[14])?
         } else {
@@ -204,6 +231,7 @@ impl Prefix {
         let version_text = field("#slow5_version")?;
         let version = Version::parse(version_text)
             .ok_or_else(|| HeaderError::BadVersion(version_text.to_owned()))?;
+        check_version(version)?;
         let groups_text = field("#num_read_groups")?;
         let read_groups = groups_text
             .trim()
@@ -217,6 +245,14 @@ impl Prefix {
             signal_compression: SignalCompression::None,
             header_text_len: None,
         })
+    }
+}
+
+fn check_version(version: Version) -> Result<(), HeaderError> {
+    if version > Version::MAX_SUPPORTED {
+        Err(HeaderError::UnsupportedVersion(version))
+    } else {
+        Ok(())
     }
 }
 
@@ -234,6 +270,8 @@ pub enum HeaderError {
     BadVersion(String),
     /// The SLOW5 read group count is not a number.
     BadReadGroups(String),
+    /// The file version is newer than [`Version::MAX_SUPPORTED`].
+    UnsupportedVersion(Version),
     /// Unknown record compression byte.
     UnknownRecordCompression(u8),
     /// Unknown signal compression byte.
@@ -248,6 +286,11 @@ impl fmt::Display for HeaderError {
             Self::MissingField(name) => write!(f, "missing header line {name}"),
             Self::BadVersion(text) => write!(f, "invalid version {text:?}"),
             Self::BadReadGroups(text) => write!(f, "invalid read group count {text:?}"),
+            Self::UnsupportedVersion(v) => write!(
+                f,
+                "file version {v} is newer than the supported {}",
+                Version::MAX_SUPPORTED
+            ),
             Self::UnknownRecordCompression(b) => write!(f, "unknown record compression {b}"),
             Self::UnknownSignalCompression(b) => write!(f, "unknown signal compression {b}"),
         }
@@ -293,6 +336,41 @@ mod tests {
         let prefix = Prefix::parse(&blow5_prefix([0, 1, 0], 2, 7, 1)).unwrap();
         assert_eq!(prefix.record_compression, RecordCompression::Zstd);
         assert_eq!(prefix.signal_compression, SignalCompression::None);
+    }
+
+    #[test]
+    fn accepts_spec_version_1_0_0_and_rejects_newer() {
+        let prefix = Prefix::parse(&blow5_prefix([1, 0, 0], 2, 2, 1)).unwrap();
+        assert_eq!(prefix.signal_compression, SignalCompression::ExZd);
+        let newer = Version {
+            major: 1,
+            minor: 1,
+            patch: 0,
+        };
+        assert_eq!(
+            Prefix::parse(&blow5_prefix([1, 1, 0], 0, 0, 1)),
+            Err(HeaderError::UnsupportedVersion(newer))
+        );
+        assert_eq!(
+            Prefix::parse(b"#slow5_version\t2.0.0\n#num_read_groups\t1\n"),
+            Err(HeaderError::UnsupportedVersion(Version {
+                major: 2,
+                minor: 0,
+                patch: 0
+            }))
+        );
+    }
+
+    #[test]
+    fn rejects_developer_only_compression_bytes() {
+        assert_eq!(
+            Prefix::parse(&blow5_prefix([0, 2, 0], 250, 0, 1)),
+            Err(HeaderError::UnknownRecordCompression(250))
+        );
+        assert_eq!(
+            Prefix::parse(&blow5_prefix([0, 2, 0], 0, 251, 1)),
+            Err(HeaderError::UnknownSignalCompression(251))
+        );
     }
 
     #[test]

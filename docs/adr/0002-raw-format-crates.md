@@ -1,6 +1,6 @@
 # ADR 0002: Crates and dependencies for FAST5 and SLOW5/BLOW5
 
-- Status: Proposed (2026-12-03)
+- Status: Accepted (2026-12-03)
 - Issue: somen-ikx.1 (epic somen-ikx)
 - Research: [docs/research/raw-formats.md](../research/raw-formats.md)
 

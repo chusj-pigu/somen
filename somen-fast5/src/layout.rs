@@ -1,10 +1,11 @@
 //! Where FAST5 files keep signal and metadata.
 //!
-//! Multi-read FAST5 (MinKNOW 18.x onwards, up to 4000 reads per file):
+//! Multi-read FAST5 (from about September 2018, up to 4000 reads per file):
 //!
 //! ```text
-//! /                                  attribute file_version ("2.x")
-//! /read_<uuid>/                      attributes run_id, pore_type
+//! /                                  attributes file_version ("2.0".."2.3"),
+//!                                    file_type ("multi-read", 2.2 onwards)
+//! /read_<uuid>/                      attributes run_id, pore_type (2.2 onwards)
 //! /read_<uuid>/Raw                   attributes read_id, read_number, start_time,
 //!                                    duration, start_mux, median_before, end_reason
 //! /read_<uuid>/Raw/Signal            int16 dataset, gzip or VBZ compressed
@@ -15,7 +16,8 @@
 //! /read_<uuid>/Analyses/...          optional basecalls, ignored by somen
 //! ```
 //!
-//! Single-read FAST5 (older files, one read per file):
+//! Single-read FAST5 (older files, one read per file; `pod5 convert fast5`
+//! refuses these):
 //!
 //! ```text
 //! /Raw/Reads/Read_<n>/               same attributes as multi-read Raw
@@ -65,6 +67,13 @@ pub const SINGLE_READ_READS: &str = "Raw/Reads";
 pub const SINGLE_READ_GLOBAL: &str = "UniqueGlobalKey";
 /// Root attribute holding the multi-read file version.
 pub const FILE_VERSION: &str = "file_version";
+/// Root attribute naming the layout, `"multi-read"` (file version 2.2+).
+pub const FILE_TYPE: &str = "file_type";
+/// Read group attribute with the run id. Falls back to
+/// `tracking_id/run_id` when absent.
+pub const RUN_ID: &str = "run_id";
+/// Read group attribute with the pore type (file version 2.2+).
+pub const PORE_TYPE: &str = "pore_type";
 
 /// Raw signal dataset name within a read's `Raw` group.
 pub const SIGNAL: &str = "Signal";
@@ -77,8 +86,13 @@ pub const CONTEXT_TAGS: &str = "context_tags";
 /// Run-wide device and software group.
 pub const TRACKING_ID: &str = "tracking_id";
 
-/// HDF5 filter id of VBZ compression.
+/// HDF5 filter id of VBZ compression. Client values are
+/// `vbz_version, padding, integer_size, zig_zag, zstd_level`, normally
+/// `0, 0, 2, 1, 1`.
 pub const VBZ_FILTER_ID: u16 = 32020;
+/// Bytes before the VBZ stream in each compressed chunk: the original
+/// chunk size in bytes, u32 little-endian (`VbzSizedHeader`).
+pub const VBZ_SIZED_HEADER_LEN: usize = 4;
 /// HDF5 filter id of gzip (DEFLATE) compression.
 pub const GZIP_FILTER_ID: u16 = 1;
 
@@ -96,7 +110,9 @@ pub mod raw {
     pub const START_MUX: &str = "start_mux";
     /// Median current before the read. POD5 `median_before`.
     pub const MEDIAN_BEFORE: &str = "median_before";
-    /// Enumerated end reason (newer files only). POD5 `end_reason`.
+    /// End reason (file version 2.2+), an HDF5 enum. Its numbering differs
+    /// between file versions, so map it to POD5 `end_reason` by label, with
+    /// `partial` becoming `unknown`.
     pub const END_REASON: &str = "end_reason";
 }
 
@@ -104,13 +120,15 @@ pub mod raw {
 pub mod channel_id {
     /// Channel number, stored as a string. POD5 `channel`.
     pub const CHANNEL_NUMBER: &str = "channel_number";
-    /// ADC digitisation. POD5 run info `adc_max - adc_min + 1`.
+    /// ADC digitisation. POD5 has no field for it: pod5 convert sets run
+    /// info `adc_min`/`adc_max` to -4096/4095 when it is 8192 (MinION) and
+    /// 0/2047 otherwise (PromethION).
     pub const DIGITISATION: &str = "digitisation";
     /// ADC offset. POD5 `calibration_offset`.
     pub const OFFSET: &str = "offset";
     /// ADC range in pA. POD5 `calibration_scale * digitisation`.
     pub const RANGE: &str = "range";
-    /// Samples per second. POD5 run info `sample_rate`.
+    /// Samples per second, a float. POD5 run info `sample_rate` (u16).
     pub const SAMPLING_RATE: &str = "sampling_rate";
 }
 
@@ -126,8 +144,20 @@ pub mod tracking_id {
     pub const SAMPLE_ID: &str = "sample_id";
     /// Protocol run id. POD5 `protocol_run_id`.
     pub const PROTOCOL_RUN_ID: &str = "protocol_run_id";
+    /// Protocol start, ISO 8601. POD5 `protocol_start_time`.
+    pub const PROTOCOL_START_TIME: &str = "protocol_start_time";
+    /// Protocol script. POD5 `protocol_name`.
+    pub const EXP_SCRIPT_NAME: &str = "exp_script_name";
     /// Device id. POD5 `sequencer_position`.
     pub const DEVICE_ID: &str = "device_id";
+    /// Device type. POD5 `sequencer_position_type`.
+    pub const DEVICE_TYPE: &str = "device_type";
+    /// Host serial. POD5 `system_name`.
+    pub const HOST_PRODUCT_SERIAL_NUMBER: &str = "host_product_serial_number";
+    /// Host product. POD5 `system_type`.
+    pub const HOST_PRODUCT_CODE: &str = "host_product_code";
+    /// Flow cell product code. POD5 `flow_cell_product_code`.
+    pub const FLOW_CELL_PRODUCT_CODE: &str = "flow_cell_product_code";
 }
 
 #[cfg(test)]
