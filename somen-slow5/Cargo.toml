@@ -5,12 +5,25 @@ authors = ["Selik Wilhelm-Landry <selik.wilhelm.landry@gmail.com>"]
 license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "SLOW5 and BLOW5 format reader (scaffold)"
+description = "SLOW5 and BLOW5 format reader"
 repository = "https://github.com/chusj-pigu/somen"
 categories = ["parser-implementations", "science::bioinformatics"]
 publish = false
 
 [dependencies]
+flate2 = "1.1"
+somen-core = { path = "../somen-core" }
+svb = "0.3.1"
+zstd = "0.13.3"
+
+[dev-dependencies]
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+ruzstd = "0.9.0"
+serde_json = "1"
+
+[[bench]]
+name = "codec"
+harness = false
 
 [lints]
 workspace = true

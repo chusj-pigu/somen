@@ -23,7 +23,9 @@
 //! slow5lib 1.5.0 (`slow5_defs.h`, `slow5_press.c`, `slow5.c`) and the
 //! SLOW5 v1.0.0 specification.
 
-use std::{error, fmt, io};
+use std::{error, fmt, io, sync::Arc};
+
+use crate::aux::{AuxError, AuxField, AuxType};
 
 /// BLOW5 magic number.
 pub const BLOW5_MAGIC: &[u8; 6] = b"BLOW5\x01";
@@ -256,6 +258,153 @@ fn check_version(version: Version) -> Result<(), HeaderError> {
     }
 }
 
+/// Names and types of the eight primary record fields, in order.
+pub const PRIMARY_FIELDS: [(&str, &str); 8] = [
+    ("read_id", "char*"),
+    ("read_group", "uint32_t"),
+    ("digitisation", "double"),
+    ("offset", "double"),
+    ("range", "double"),
+    ("sampling_rate", "double"),
+    ("len_raw_signal", "uint64_t"),
+    ("raw_signal", "int16_t*"),
+];
+
+/// One read group: the `@` attributes of one sequencing run.
+///
+/// Read groups are SLOW5's run info. A record's `read_group` is the 0-based
+/// index of its group in [`Header::read_groups`].
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ReadGroup {
+    attributes: Vec<(String, String)>,
+}
+
+impl ReadGroup {
+    /// The value of attribute `key` (without the `@`), or `None` if the group
+    /// lacks it (`.` in the file).
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// The first present attribute among `keys`. POD5-derived files carry
+    /// renamed attributes (for example `acquisition_id` for `run_id`).
+    pub fn get_any(&self, keys: &[&str]) -> Option<&str> {
+        keys.iter().find_map(|key| self.get(key))
+    }
+
+    /// Run identifier: `run_id`, or `acquisition_id` from newer files.
+    pub fn run_id(&self) -> Option<&str> {
+        self.get_any(&["run_id", "acquisition_id"])
+    }
+
+    /// Attributes in header order, missing ones left out.
+    pub fn attributes(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.attributes
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+}
+
+/// A parsed SLOW5 or BLOW5 header.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Header {
+    prefix: Prefix,
+    read_groups: Vec<ReadGroup>,
+    aux: Arc<[AuxField]>,
+}
+
+impl Header {
+    /// Parses the header text that follows the prefix: `@` attribute lines,
+    /// then the `#` types and `#` names lines. For SLOW5, pass the text after
+    /// the `#slow5_version` and `#num_read_groups` lines.
+    pub fn parse(prefix: Prefix, text: &str) -> Result<Self, HeaderError> {
+        let groups = prefix.read_groups as usize;
+        let mut read_groups = vec![ReadGroup::default(); groups];
+        let mut lines = text.lines();
+        let types = loop {
+            let line = lines.next().ok_or(HeaderError::MissingField("#types"))?;
+            if let Some(attribute) = line.strip_prefix('@') {
+                let mut columns = attribute.split('\t');
+                let key = columns.next().unwrap_or_default();
+                let values: Vec<&str> = columns.collect();
+                if values.len() != groups {
+                    return Err(HeaderError::AttributeColumns {
+                        key: key.to_owned(),
+                        expected: groups,
+                        actual: values.len(),
+                    });
+                }
+                for (group, value) in read_groups.iter_mut().zip(values) {
+                    if value != "." {
+                        group.attributes.push((key.to_owned(), value.to_owned()));
+                    }
+                }
+            } else if let Some(types) = line.strip_prefix('#') {
+                break types;
+            } else {
+                return Err(HeaderError::MissingField("#types"));
+            }
+        };
+        let names = lines
+            .next()
+            .and_then(|line| line.strip_prefix('#'))
+            .ok_or(HeaderError::MissingField("#names"))?;
+        let types: Vec<&str> = types.split('\t').collect();
+        let names: Vec<&str> = names.split('\t').collect();
+        if types.len() != names.len() || names.len() < PRIMARY_FIELDS.len() {
+            return Err(HeaderError::BadColumns);
+        }
+        for (i, (name, ty)) in PRIMARY_FIELDS.iter().enumerate() {
+            if names[i] != *name || types[i] != *ty {
+                return Err(HeaderError::BadColumns);
+            }
+        }
+        let aux = names[PRIMARY_FIELDS.len()..]
+            .iter()
+            .zip(&types[PRIMARY_FIELDS.len()..])
+            .map(|(name, ty)| {
+                Ok(AuxField {
+                    name: (*name).to_owned(),
+                    ty: AuxType::parse(ty)?,
+                })
+            })
+            .collect::<Result<Vec<_>, AuxError>>()
+            .map_err(HeaderError::Aux)?;
+        Ok(Self {
+            prefix,
+            read_groups,
+            aux: aux.into(),
+        })
+    }
+
+    /// Version, compression and read group count.
+    pub fn prefix(&self) -> &Prefix {
+        &self.prefix
+    }
+
+    /// Read groups (runs), indexed by a record's `read_group`.
+    pub fn read_groups(&self) -> &[ReadGroup] {
+        &self.read_groups
+    }
+
+    /// Auxiliary fields declared by the header, in record order.
+    pub fn aux_fields(&self) -> &[AuxField] {
+        &self.aux
+    }
+
+    pub(crate) fn aux_shared(&self) -> Arc<[AuxField]> {
+        Arc::clone(&self.aux)
+    }
+
+    /// Position of auxiliary field `name` in [`Header::aux_fields`].
+    pub fn aux_index(&self, name: &str) -> Option<usize> {
+        self.aux.iter().position(|field| field.name == name)
+    }
+}
+
 /// Error parsing a SLOW5 or BLOW5 header.
 #[derive(Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -272,6 +421,22 @@ pub enum HeaderError {
     BadReadGroups(String),
     /// The file version is newer than [`Version::MAX_SUPPORTED`].
     UnsupportedVersion(Version),
+    /// An `@` attribute line has the wrong number of read group columns.
+    AttributeColumns {
+        /// Attribute name.
+        key: String,
+        /// Read groups in the header.
+        expected: usize,
+        /// Columns on the line.
+        actual: usize,
+    },
+    /// The column type and name lines do not start with the primary fields
+    /// or differ in length.
+    BadColumns,
+    /// An auxiliary field type is invalid.
+    Aux(AuxError),
+    /// The header text is not UTF-8.
+    NotUtf8,
     /// Unknown record compression byte.
     UnknownRecordCompression(u8),
     /// Unknown signal compression byte.
@@ -286,6 +451,17 @@ impl fmt::Display for HeaderError {
             Self::MissingField(name) => write!(f, "missing header line {name}"),
             Self::BadVersion(text) => write!(f, "invalid version {text:?}"),
             Self::BadReadGroups(text) => write!(f, "invalid read group count {text:?}"),
+            Self::AttributeColumns {
+                key,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "header attribute {key} has {actual} values for {expected} read groups"
+            ),
+            Self::BadColumns => f.write_str("header column lines do not match the primary fields"),
+            Self::Aux(e) => write!(f, "{e}"),
+            Self::NotUtf8 => f.write_str("header is not UTF-8"),
             Self::UnsupportedVersion(v) => write!(
                 f,
                 "file version {v} is newer than the supported {}",
@@ -382,6 +558,44 @@ mod tests {
         );
         assert_eq!(Prefix::parse(&bytes[..40]), Err(HeaderError::Truncated));
         assert_eq!(Prefix::parse(b"\x89HDF"), Err(HeaderError::NotSlow5));
+    }
+
+    const TEXT: &str = "@run_id\tr0\tr1\n@flow_cell_id\tFC0\t.\n\
+        #char*\tuint32_t\tdouble\tdouble\tdouble\tdouble\tuint64_t\tint16_t*\tchar*\tenum{a,b}\n\
+        #read_id\tread_group\tdigitisation\toffset\trange\tsampling_rate\tlen_raw_signal\traw_signal\tchannel_number\tend_reason\n";
+
+    fn prefix(groups: u32) -> Prefix {
+        Prefix::parse(&blow5_prefix([0, 2, 0], 1, 1, groups)).unwrap()
+    }
+
+    #[test]
+    fn parses_read_groups_and_aux_schema() {
+        let header = Header::parse(prefix(2), TEXT).unwrap();
+        assert_eq!(header.read_groups()[0].run_id(), Some("r0"));
+        assert_eq!(header.read_groups()[1].get("flow_cell_id"), None);
+        assert_eq!(header.aux_fields().len(), 2);
+        assert_eq!(header.aux_index("end_reason"), Some(1));
+        assert_eq!(
+            header.aux_fields()[1].ty,
+            AuxType::Enum(vec!["a".into(), "b".into()])
+        );
+    }
+
+    #[test]
+    fn rejects_bad_header_text() {
+        assert!(matches!(
+            Header::parse(prefix(3), TEXT),
+            Err(HeaderError::AttributeColumns { .. })
+        ));
+        let swapped = TEXT.replace("#read_id\tread_group", "#read_group\tread_id");
+        assert_eq!(
+            Header::parse(prefix(2), &swapped),
+            Err(HeaderError::BadColumns)
+        );
+        assert_eq!(
+            Header::parse(prefix(2), "@run_id\tr0\tr1\n"),
+            Err(HeaderError::MissingField("#types"))
+        );
     }
 
     #[test]

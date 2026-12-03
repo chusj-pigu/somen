@@ -1,0 +1,288 @@
+[
+ {
+  "read_id": "00000000-0000-0000-0000-000000001000",
+  "acquisition_id": "fixture-acquisition-0",
+  "sample_rate": 4000,
+  "digitisation": 8192,
+  "offset": -240.0,
+  "scale": 0.17,
+  "channel": 1,
+  "well": 1,
+  "read_number": 100,
+  "start_sample": 0,
+  "median_before": 180.5,
+  "end_reason": "signal_positive",
+  "num_samples": 1,
+  "signal_sum": 112,
+  "signal_head": [
+   112
+  ],
+  "signal_tail": [
+   112
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001001",
+  "acquisition_id": "fixture-acquisition-1",
+  "sample_rate": 5000,
+  "digitisation": 2048,
+  "offset": -239.0,
+  "scale": 0.171,
+  "channel": 38,
+  "well": 2,
+  "read_number": 101,
+  "start_sample": 250000,
+  "median_before": 181.5,
+  "end_reason": "unblock_mux_change",
+  "num_samples": 3,
+  "signal_sum": 2072,
+  "signal_head": [
+   958,
+   988,
+   126
+  ],
+  "signal_tail": [
+   958,
+   988,
+   126
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001002",
+  "acquisition_id": "fixture-acquisition-0",
+  "sample_rate": 4000,
+  "digitisation": 8192,
+  "offset": -238.0,
+  "scale": 0.17200000000000001,
+  "channel": 75,
+  "well": 3,
+  "read_number": 102,
+  "start_sample": 500000,
+  "median_before": 182.5,
+  "end_reason": "data_service_unblock_mux_change",
+  "num_samples": 4,
+  "signal_sum": 1782,
+  "signal_head": [
+   921,
+   -32768,
+   32767,
+   862
+  ],
+  "signal_tail": [
+   921,
+   -32768,
+   32767,
+   862
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001003",
+  "acquisition_id": "fixture-acquisition-1",
+  "sample_rate": 5000,
+  "digitisation": 2048,
+  "offset": -237.0,
+  "scale": 0.17300000000000001,
+  "channel": 112,
+  "well": 4,
+  "read_number": 103,
+  "start_sample": 750000,
+  "median_before": 183.5,
+  "end_reason": "mux_change",
+  "num_samples": 5,
+  "signal_sum": 1263,
+  "signal_head": [
+   999,
+   -32768,
+   32767,
+   131,
+   134
+  ],
+  "signal_tail": [
+   999,
+   -32768,
+   32767,
+   131,
+   134
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001004",
+  "acquisition_id": "fixture-acquisition-0",
+  "sample_rate": 4000,
+  "digitisation": 8192,
+  "offset": -236.0,
+  "scale": 0.17400000000000002,
+  "channel": 149,
+  "well": 1,
+  "read_number": 104,
+  "start_sample": 1000000,
+  "median_before": 184.5,
+  "end_reason": "signal_negative",
+  "num_samples": 17,
+  "signal_sum": 2091,
+  "signal_head": [
+   145,
+   -32768,
+   32767,
+   144,
+   105
+  ],
+  "signal_tail": [
+   115,
+   137,
+   151,
+   168,
+   185
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001005",
+  "acquisition_id": "fixture-acquisition-1",
+  "sample_rate": 5000,
+  "digitisation": 2048,
+  "offset": -235.0,
+  "scale": 0.17500000000000002,
+  "channel": 186,
+  "well": 2,
+  "read_number": 105,
+  "start_sample": 1250000,
+  "median_before": 185.5,
+  "end_reason": "unknown",
+  "num_samples": 1000,
+  "signal_sum": 603553,
+  "signal_head": [
+   185,
+   -32768,
+   32767,
+   116,
+   141
+  ],
+  "signal_tail": [
+   582,
+   495,
+   496,
+   496,
+   538
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001006",
+  "acquisition_id": "fixture-acquisition-0",
+  "sample_rate": 4000,
+  "digitisation": 8192,
+  "offset": -234.0,
+  "scale": 0.17600000000000002,
+  "channel": 223,
+  "well": 3,
+  "read_number": 106,
+  "start_sample": 1500000,
+  "median_before": 186.5,
+  "end_reason": "signal_positive",
+  "num_samples": 4096,
+  "signal_sum": 2103090,
+  "signal_head": [
+   147,
+   -32768,
+   32767,
+   155,
+   133
+  ],
+  "signal_tail": [
+   726,
+   713,
+   710,
+   689,
+   749
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001007",
+  "acquisition_id": "fixture-acquisition-1",
+  "sample_rate": 5000,
+  "digitisation": 2048,
+  "offset": -233.0,
+  "scale": 0.17700000000000002,
+  "channel": 260,
+  "well": 4,
+  "read_number": 107,
+  "start_sample": 1750000,
+  "median_before": 187.5,
+  "end_reason": "unblock_mux_change",
+  "num_samples": 12345,
+  "signal_sum": 6926696,
+  "signal_head": [
+   119,
+   -32768,
+   32767,
+   187,
+   150
+  ],
+  "signal_tail": [
+   914,
+   913,
+   983,
+   985,
+   917
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001008",
+  "acquisition_id": "fixture-acquisition-0",
+  "sample_rate": 4000,
+  "digitisation": 8192,
+  "offset": -232.0,
+  "scale": 0.17800000000000002,
+  "channel": 297,
+  "well": 1,
+  "read_number": 108,
+  "start_sample": 2000000,
+  "median_before": 188.5,
+  "end_reason": "data_service_unblock_mux_change",
+  "num_samples": 20000,
+  "signal_sum": 10920906,
+  "signal_head": [
+   125,
+   -32768,
+   32767,
+   132,
+   947
+  ],
+  "signal_tail": [
+   779,
+   799,
+   850,
+   873,
+   853
+  ]
+ },
+ {
+  "read_id": "00000000-0000-0000-0000-000000001009",
+  "acquisition_id": "fixture-acquisition-1",
+  "sample_rate": 5000,
+  "digitisation": 2048,
+  "offset": -231.0,
+  "scale": 0.17900000000000002,
+  "channel": 334,
+  "well": 2,
+  "read_number": 109,
+  "start_sample": 2250000,
+  "median_before": 189.5,
+  "end_reason": "mux_change",
+  "num_samples": 2000,
+  "signal_sum": 1133114,
+  "signal_head": [
+   931,
+   -32768,
+   32767,
+   871,
+   839
+  ],
+  "signal_tail": [
+   898,
+   914,
+   845,
+   852,
+   832
+  ]
+ }
+]

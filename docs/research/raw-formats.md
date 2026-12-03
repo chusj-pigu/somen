@@ -180,6 +180,57 @@ style, and would leave somen with two reader designs. Revisit once it
 matures. Don't use the C bindings, for the same static-build reasons
 escapepod-rs gives.
 
+**Spike result (somen-ikx.4): use `svb`.** Benchmarks in
+`somen-slow5/benches/codec.rs` (criterion, one core, synthetic
+nanopore-like signal):
+
+| Decoder | 4,000 samples | 50,000 | 400,000 |
+| --- | --- | --- | --- |
+| svb-zd, scalar port of slow5lib | 71 Melem/s | 55 | 72 |
+| svb-zd, `svb` 3-pass | 72 | 59 | 68 |
+| svb-zd, `svb` fused SIMD | 220 | 188 | 172 |
+| ex-zd, `svb` | 286 | 265 | 226 |
+| ex-zd, `svb` fused | 238 | 243 | 203 |
+
+| zstd record (svb-zd body) | 4,000 samples | 50,000 |
+| --- | --- | --- |
+| libzstd, new context per record | 205 MiB/s | 506 |
+| libzstd, reused context | 311 | 709 |
+| `ruzstd` (pure Rust) | 81 | 97 |
+
+Decisions:
+
+- svb-zd decodes with `svb::decode_svbzd_fused_into`, about 3x the
+  scalar port. ex-zd uses `svb::decode_exzd_into` (the fused variant is
+  slower). The scalar port stays as a test oracle.
+- Every fixture slow5tools 1.5.0 wrote decodes to the source POD5 signal,
+  and every truncation of an svb-zd or ex-zd payload returns an error.
+- zstd records use libzstd through the `zstd` crate with one context per
+  thread, as somen-pod5 does for VBZ. `ruzstd` is 4 to 7 times slower.
+  `zstd-sys` compiles the vendored C source statically, so static musl
+  builds still work, but it needs a C compiler. That is the one exception
+  to "no C libraries", shared with somen-pod5.
+- zlib uses `flate2` with its default pure-Rust `miniz_oxide` backend.
+  The `zlib-rs` backend measured no faster on this data.
+
+End to end, on the 20,000-read benchmark file (`generate_large.py`,
+441 M samples), converted with blue-crab 0.4 and slow5tools 1.5.0, one
+thread, warm page cache, `examples/scan.rs`:
+
+| File | Size | Decode all signal | Metadata and sample counts only |
+| --- | --- | --- | --- |
+| POD5 (somen-pod5, scalar VBZ) | 497 MB | 3.3 s | |
+| BLOW5 none, none | 886 MB | 0.8 s | 0.6 s |
+| BLOW5 zlib, svb-zd | 503 MB | 6.9 to 8.4 s | 4.7 s |
+| BLOW5 zstd, svb-zd | 503 MB | 4.6 s | 2.0 s |
+| BLOW5 zstd, ex-zd | 493 MB | 4.3 s | 1.4 s |
+
+For scale, `slow5tools view -t 1` takes 7.5 s to rewrite the zstd/svb-zd
+file as uncompressed BLOW5 and 16.3 s for the zlib one (decode plus
+write). Every file gives the same sample checksum. Record decompression
+dominates for zlib. The svb `vbz` decoders are a candidate for speeding up
+POD5 too (somen-8qt).
+
 ## Field mapping to POD5
 
 Checked against pod5's `pod5_convert_from_fast5.py` (FAST5 to POD5) and the

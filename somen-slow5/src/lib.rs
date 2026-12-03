@@ -8,11 +8,22 @@
 //!
 //! # Status
 //!
-//! Scaffold. [`header::Prefix`] parses the fixed BLOW5 header prefix and the
-//! first lines of a SLOW5 header, enough to identify a file and its
-//! compression. Records, the `.idx` index and writing are tracked under the
+//! Reads SLOW5 and BLOW5 (every record and signal compression slow5lib
+//! writes: none, zlib or zstd records; none, svb-zd or ex-zd signal).
+//! Lookup through the `.idx` index and writing are tracked under the
 //! somen-ikx epic. See `docs/research/raw-formats.md` for the format notes
 //! and `docs/adr/0002-raw-format-crates.md` for the plan.
+//!
+//! ```no_run
+//! use somen_slow5::io::reader::Builder;
+//!
+//! let mut reader = Builder.build_from_path("reads.blow5")?;
+//! for result in reader.records() {
+//!     let record = result?;
+//!     println!("{}\t{}", record.read_id(), record.num_samples()?);
+//! }
+//! # Ok::<_, Box<dyn std::error::Error>>(())
+//! ```
 //!
 //! # References
 //!
@@ -20,6 +31,15 @@
 //! - Reference implementation: hasindu2008/slow5lib (C). Where the PDF and
 //!   slow5lib disagree, slow5lib is authoritative.
 
+pub mod aux;
+pub mod codec;
 pub mod header;
+pub mod io;
+pub mod record;
 
-pub use header::{HeaderError, Prefix, RecordCompression, SignalCompression, Version};
+pub use aux::{AuxField, AuxType, AuxValue};
+pub use header::{
+    Header, HeaderError, Prefix, ReadGroup, RecordCompression, SignalCompression, Version,
+};
+pub use io::{ReadError, Reader};
+pub use record::{Record, RecordError};
