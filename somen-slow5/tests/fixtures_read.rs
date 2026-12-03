@@ -152,3 +152,47 @@ fn read_record_reuses_one_record() {
     assert_eq!(positions.len(), 10);
     assert!(positions.windows(2).all(|w| w[0].1 < w[1].1));
 }
+
+/// The format-independent trait gives the POD5 values the fixtures came from.
+#[test]
+fn core_record_trait_matches_source_pod5() {
+    use somen_core::{EndReason, read::Record as CoreRecord};
+
+    fn check(record: &dyn CoreRecord, want: &Value) {
+        let id = record.read_id().unwrap().to_string();
+        assert_eq!(id, want["read_id"].as_str().unwrap());
+        assert_eq!(record.run_id().unwrap(), want["acquisition_id"].as_str());
+        assert_eq!(
+            record.num_samples().unwrap(),
+            want["num_samples"].as_u64().unwrap()
+        );
+        assert_eq!(
+            record.channel().unwrap().map(u64::from),
+            want["channel"].as_u64()
+        );
+        assert_eq!(record.well().unwrap().map(u64::from), want["well"].as_u64());
+        assert_eq!(
+            record.start_sample().unwrap(),
+            want["start_sample"].as_u64()
+        );
+        let label = record.end_reason().unwrap().unwrap();
+        assert_eq!(
+            EndReason::from_label(label).map(|r| r.as_str()),
+            want["end_reason"].as_str()
+        );
+        let scale = f64::from(record.calibration_scale().unwrap());
+        assert!((scale - want["scale"].as_f64().unwrap()).abs() < 1e-6);
+        let mut signal = vec![1, 2, 3];
+        record.read_signal(&mut signal).unwrap();
+        assert_eq!(signal.len() as u64, want["num_samples"].as_u64().unwrap());
+    }
+
+    let expected = expected();
+    for name in ["zstd-svb-zd.blow5", "reads.slow5"] {
+        let mut reader = Builder.build_from_path(fixture(name)).unwrap();
+        for result in reader.records() {
+            let record = result.unwrap();
+            check(&record, &expected[record.read_id()]);
+        }
+    }
+}

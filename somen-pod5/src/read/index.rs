@@ -1,11 +1,6 @@
 //! Read-id lookup: the POD5 analogue of a noodles index and `query`.
 
-use std::{
-    collections::HashMap,
-    error::Error as StdError,
-    fmt::{self, Display, Formatter},
-    str::FromStr,
-};
+use std::collections::HashMap;
 
 use crate::{
     file::{FileRowIndex, table::TableAccessError},
@@ -15,63 +10,7 @@ use crate::{
 
 use super::Record;
 
-/// A read id: the 16 bytes of a UUID.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ReadId(pub [u8; 16]);
-
-impl Display for ReadId {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        for (i, byte) in self.0.iter().enumerate() {
-            if matches!(i, 4 | 6 | 8 | 10) {
-                f.write_str("-")?;
-            }
-            write!(f, "{byte:02x}")?;
-        }
-        Ok(())
-    }
-}
-
-/// An error returned when a string is not a hyphenated or plain hex UUID.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ParseReadIdError(String);
-
-impl Display for ParseReadIdError {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid read id: {:?}", self.0)
-    }
-}
-
-impl StdError for ParseReadIdError {}
-
-impl FromStr for ReadId {
-    type Err = ParseReadIdError;
-
-    /// Parses `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` or 32 hex digits.
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let error = || ParseReadIdError(text.to_owned());
-        let trimmed = text.trim();
-        let hex: Vec<u8> = match trimmed.len() {
-            36 => {
-                let bytes = trimmed.as_bytes();
-                if [8, 13, 18, 23].iter().any(|&i| bytes[i] != b'-') {
-                    return Err(error());
-                }
-                bytes.iter().copied().filter(|&b| b != b'-').collect()
-            }
-            32 => trimmed.as_bytes().to_vec(),
-            _ => return Err(error()),
-        };
-        if hex.len() != 32 {
-            return Err(error());
-        }
-        let digit = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
-        let mut out = [0u8; 16];
-        for (i, pair) in hex.chunks_exact(2).enumerate() {
-            out[i] = (digit(pair[0]).ok_or_else(error)? << 4) | digit(pair[1]).ok_or_else(error)?;
-        }
-        Ok(Self(out))
-    }
-}
+pub use somen_core::{ParseReadIdError, ReadId};
 
 /// Maps read ids to read-table rows. Build it with
 /// [`Reader::build_index`](crate::Reader::build_index).

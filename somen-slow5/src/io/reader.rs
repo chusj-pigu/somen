@@ -14,7 +14,6 @@ use std::{
 };
 
 use crate::{
-    aux::AuxField,
     codec::{self, CodecError},
     header::{BLOW5_EOF, BLOW5_MAGIC, BLOW5_PREFIX_LEN, Header, HeaderError, Prefix},
     record::{Record, RecordError},
@@ -39,8 +38,7 @@ impl Builder {
 /// Reads records from a SLOW5 or BLOW5 stream.
 pub struct Reader<R> {
     inner: R,
-    header: Header,
-    schema: Arc<[AuxField]>,
+    header: Arc<Header>,
     stored: Vec<u8>,
     line: String,
     position: u64,
@@ -60,9 +58,8 @@ impl<R: BufRead> Reader<R> {
             return Err(ReadError::Header(HeaderError::NotSlow5));
         };
         Ok(Self {
-            schema: header.aux_shared(),
             inner,
-            header,
+            header: Arc::new(header),
             stored: Vec::new(),
             line: String::new(),
             position,
@@ -128,7 +125,7 @@ impl<R: BufRead> Reader<R> {
             self.inner.read_exact(&mut self.stored).map_err(truncated)?;
             codec::decompress_record(compression, &self.stored, buf)?;
         }
-        record.parse_binary(&self.schema, self.header.prefix().signal_compression)?;
+        record.parse_binary(&self.header, self.header.prefix().signal_compression)?;
         Ok(8 + len)
     }
 
@@ -143,7 +140,7 @@ impl<R: BufRead> Reader<R> {
             return Ok(0);
         }
         let line = self.line.strip_suffix('\n').unwrap_or(&self.line);
-        record.parse_text(line, &self.schema)?;
+        record.parse_text(line, &self.header)?;
         Ok(used)
     }
 }

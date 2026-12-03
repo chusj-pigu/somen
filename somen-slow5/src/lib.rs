@@ -33,6 +33,7 @@
 
 pub mod aux;
 pub mod codec;
+mod core;
 pub mod header;
 pub mod io;
 pub mod record;

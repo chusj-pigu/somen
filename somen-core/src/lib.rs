@@ -10,10 +10,17 @@
 //! | FAST5 | HDF5 (single-read and multi-read layouts) | `somen-fast5` |
 //!
 //! This crate holds what they share: [`Format`] detection from leading bytes,
-//! and [`Calibration`] for converting raw ADC values to picoamps.
+//! [`Calibration`] for converting raw ADC values to picoamps, [`ReadId`],
+//! [`EndReason`] labels, and the [`read::Record`] trait that every format's
+//! record implements.
 
 mod calibration;
+mod end_reason;
 mod format;
+pub mod read;
+mod read_id;
 
 pub use calibration::Calibration;
+pub use end_reason::{EndReason, ParseEndReasonError};
 pub use format::{DetectError, Format};
+pub use read_id::{ParseReadIdError, ReadId};

@@ -7,7 +7,7 @@ use somen_core::Calibration;
 use crate::{
     aux::{self, AuxError, AuxField, AuxType, AuxValue},
     codec::{self, CodecError},
-    header::SignalCompression,
+    header::{Header, ReadGroup, SignalCompression},
 };
 
 /// The signal of a record: still encoded (BLOW5) or already decoded
@@ -39,7 +39,7 @@ pub struct Record {
     range: f64,
     sampling_rate: f64,
     signal: Signal,
-    schema: Arc<[AuxField]>,
+    header: Option<Arc<Header>>,
     aux: Vec<AuxValue>,
 }
 
@@ -54,7 +54,7 @@ impl Default for Record {
             range: 0.0,
             sampling_rate: 0.0,
             signal: Signal::Decoded(Vec::new()),
-            schema: Arc::from(Vec::new()),
+            header: None,
             aux: Vec::new(),
         }
     }
@@ -143,7 +143,20 @@ impl Record {
 
     /// Auxiliary fields declared by the header, in record order.
     pub fn aux_fields(&self) -> &[AuxField] {
-        &self.schema
+        self.header.as_deref().map_or(&[], Header::aux_fields)
+    }
+
+    /// The header of the file this record came from, if it was read from
+    /// one.
+    pub fn header(&self) -> Option<&Header> {
+        self.header.as_deref()
+    }
+
+    /// This read's group (run) from the header.
+    pub fn group(&self) -> Option<&ReadGroup> {
+        self.header()?
+            .read_groups()
+            .get(usize::try_from(self.read_group).ok()?)
     }
 
     /// Auxiliary values, parallel to [`Record::aux_fields`].
@@ -154,7 +167,7 @@ impl Record {
     /// The value of auxiliary field `name`, or `None` if the header does not
     /// declare it or the value is missing.
     pub fn aux(&self, name: &str) -> Option<&AuxValue> {
-        self.schema
+        self.aux_fields()
             .iter()
             .position(|field| field.name == name)
             .map(|i| &self.aux[i])
@@ -163,8 +176,9 @@ impl Record {
 
     /// Label of enum field `name`, such as `end_reason`.
     pub fn aux_label(&self, name: &str) -> Option<&str> {
-        let i = self.schema.iter().position(|field| field.name == name)?;
-        match (&self.schema[i].ty, &self.aux[i]) {
+        let fields = self.aux_fields();
+        let i = fields.iter().position(|field| field.name == name)?;
+        match (&fields[i].ty, &self.aux[i]) {
             (AuxType::Enum(labels), AuxValue::Enum(v)) => {
                 labels.get(usize::from(*v)).map(String::as_str)
             }
@@ -250,7 +264,7 @@ impl Record {
     /// Parses an uncompressed BLOW5 record held in `self.buf`.
     pub(crate) fn parse_binary(
         &mut self,
-        schema: &Arc<[AuxField]>,
+        header: &Arc<Header>,
         compression: SignalCompression,
     ) -> Result<(), RecordError> {
         let buf = &self.buf;
@@ -286,7 +300,7 @@ impl Record {
 
         let mut aux = std::mem::take(&mut self.aux);
         aux.clear();
-        for field in schema.iter() {
+        for field in header.aux_fields() {
             let (value, used) = aux::read_binary(field, &buf[at..])?;
             aux.push(value);
             at += used;
@@ -304,7 +318,7 @@ impl Record {
             range: signal,
             compression,
         };
-        self.schema = Arc::clone(schema);
+        self.header = Some(Arc::clone(header));
         self.aux = aux;
         Ok(())
     }
@@ -317,7 +331,7 @@ impl Record {
     pub(crate) fn parse_text(
         &mut self,
         line: &str,
-        schema: &Arc<[AuxField]>,
+        header: &Arc<Header>,
     ) -> Result<(), RecordError> {
         let mut columns = line.split('\t');
         let mut next = |name: &'static str| columns.next().ok_or(RecordError::Truncated(name));
@@ -350,7 +364,7 @@ impl Record {
         }
         let mut aux = std::mem::take(&mut self.aux);
         aux.clear();
-        for field in schema.iter() {
+        for field in header.aux_fields() {
             let text = columns
                 .next()
                 .ok_or_else(|| AuxError::MissingField(field.name.clone()))?;
@@ -366,7 +380,7 @@ impl Record {
         self.range = range;
         self.sampling_rate = sampling_rate;
         self.signal = Signal::Decoded(samples);
-        self.schema = Arc::clone(schema);
+        self.header = Some(Arc::clone(header));
         self.aux = aux;
         Ok(())
     }

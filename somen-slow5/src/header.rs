@@ -395,10 +395,6 @@ impl Header {
         &self.aux
     }
 
-    pub(crate) fn aux_shared(&self) -> Arc<[AuxField]> {
-        Arc::clone(&self.aux)
-    }
-
     /// Position of auxiliary field `name` in [`Header::aux_fields`].
     pub fn aux_index(&self, name: &str) -> Option<usize> {
         self.aux.iter().position(|field| field.name == name)
