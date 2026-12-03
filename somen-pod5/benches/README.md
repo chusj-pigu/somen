@@ -28,5 +28,7 @@ Without `SOMEN_BENCH_POD5` the bench uses the small `real-vbz.pod5` fixture.
 | `reader/build_index` | - | 7.4 ms |
 | `reader/query_every_7th_read_reversed` (2,858 ids) | - | 2.5 ms |
 
-Signal decode is now bounded by the scalar SVB16 loop and libzstd. SIMD is
-tracked separately.
+somen-8qt (2026-12-03) moved SVB16 decoding onto `svb`'s fused SIMD
+decoder. Interleaved runs of `cargo run --release -p somen-pod5 --example
+scan -- bench.pod5` on the same file went from 4.43 s to 2.64 s (mean of 5).
+See `docs/research/raw-formats.md` for the comparison with BLOW5.

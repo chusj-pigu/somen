@@ -41,6 +41,10 @@ thread_local! {
     // signal row. libzstd matches the reference pod5 decoder exactly.
     static DCTX: std::cell::RefCell<zstd::zstd_safe::DCtx<'static>> =
         std::cell::RefCell::new(zstd::zstd_safe::DCtx::create());
+    // Decompressed SVB16 bytes, reused across rows so each row neither
+    // allocates nor zero-fills its buffer (somen-8qt).
+    static PAYLOAD: std::cell::RefCell<(Vec<u8>, Vec<u8>)> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
 
 /// `ZSTD_error_dstSize_tooSmall`, returned when a frame exceeds the bound.
@@ -63,14 +67,31 @@ pub fn decode_with_count(data: &[u8], n: usize) -> Result<Vec<i16>, VendorError>
         .checked_mul(2)
         .and_then(|v| v.checked_add(n.div_ceil(8)))
         .ok_or(VendorError::SampleCountTooLarge)?;
-    let limit = u64::try_from(max_len)
-        .ok()
-        .and_then(|v| v.checked_add(1))
-        .ok_or(VendorError::SampleCountTooLarge)?;
+    PAYLOAD.with_borrow_mut(|(payload, extra)| {
+        decompress(data, max_len, payload, extra)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(n)
+            .map_err(|_| VendorError::SampleCountTooLarge)?;
+        decode_svb16(payload, n, &mut out)?;
+        Ok(out)
+    })
+}
+
+/// Decompresses every Zstandard frame of `data` into `payload`, which ends
+/// up holding at most `max_len` bytes.
+fn decompress(
+    data: &[u8],
+    max_len: usize,
+    payload: &mut Vec<u8>,
+    extra: &mut Vec<u8>,
+) -> Result<(), VendorError> {
+    // One spare byte lets an oversized frame be detected instead of truncated.
+    let bound = max_len + 1;
+    payload.clear();
+    payload
+        .try_reserve_exact(bound)
+        .map_err(|_| VendorError::SampleCountTooLarge)?;
     let mut input = data;
-    // One extra byte lets an oversized frame be detected instead of truncated.
-    let mut payload = vec![0u8; max_len + 1];
-    let mut filled = 0usize;
     let mut frames = 0usize;
     loop {
         if is_skippable_magic(input) {
@@ -84,8 +105,21 @@ pub fn decode_with_count(data: &[u8], n: usize) -> Result<Vec<i16>, VendorError>
             let frame_len = zstd::zstd_safe::find_frame_compressed_size(input)
                 .map_err(|_| VendorError::InvalidZstd)?;
             let (frame, rest) = input.split_at(frame_len);
-            let written = DCTX
-                .with(|dctx| dctx.borrow_mut().decompress(&mut payload[filled..], frame))
+            // libzstd writes into the vector's spare capacity, so nothing is
+            // zero-filled first. Later frames (rare) go through `extra`.
+            let room = bound - payload.len();
+            let target = if frames == 0 {
+                &mut *payload
+            } else {
+                &mut *extra
+            };
+            if frames > 0 {
+                target.clear();
+                target
+                    .try_reserve_exact(room)
+                    .map_err(|_| VendorError::SampleCountTooLarge)?;
+            }
+            DCTX.with(|dctx| dctx.borrow_mut().decompress(target, frame))
                 .map_err(|code| {
                     if code == DST_TOO_SMALL {
                         VendorError::InvalidSignal
@@ -93,8 +127,10 @@ pub fn decode_with_count(data: &[u8], n: usize) -> Result<Vec<i16>, VendorError>
                         VendorError::InvalidZstd
                     }
                 })?;
-            filled += written;
-            if filled > max_len {
+            if frames > 0 {
+                payload.extend_from_slice(extra);
+            }
+            if payload.len() > max_len {
                 return Err(VendorError::InvalidSignal);
             }
             input = rest;
@@ -106,15 +142,28 @@ pub fn decode_with_count(data: &[u8], n: usize) -> Result<Vec<i16>, VendorError>
             break;
         }
     }
-    payload.truncate(filled);
     if frames == 0 {
         return Err(VendorError::InvalidZstd);
     }
-    let mut out = Vec::new();
-    out.try_reserve_exact(n)
-        .map_err(|_| VendorError::SampleCountTooLarge)?;
-    vbz_fused::decode_into(&payload, n, &mut out).map_err(|_| VendorError::InvalidSignal)?;
-    Ok(out)
+    Ok(())
+}
+
+/// Decodes `n` delta/zigzag SVB16 samples with `svb`'s fused SIMD decoder.
+///
+/// The payload must be exactly the control bytes plus the value bytes they
+/// describe, as the reference decoder requires: one byte per sample plus
+/// one more for each set control bit. Control bits past `n` are ignored.
+fn decode_svb16(payload: &[u8], n: usize, out: &mut Vec<i16>) -> Result<(), VendorError> {
+    let ctrl_len = n.div_ceil(8);
+    let ctrl = payload.get(..ctrl_len).ok_or(VendorError::InvalidSignal)?;
+    let mut wide: usize = ctrl.iter().map(|b| b.count_ones() as usize).sum();
+    if !n.is_multiple_of(8) {
+        wide -= (ctrl[ctrl_len - 1] >> (n % 8)).count_ones() as usize;
+    }
+    if payload.len() != ctrl_len + n + wide {
+        return Err(VendorError::InvalidSignal);
+    }
+    svb::decode_vbz_fused_into(payload, n, out).map_err(|_| VendorError::InvalidSignal)
 }
 
 /// Encode samples as a POD5-compatible Zstandard-wrapped SVB16 stream.
@@ -236,6 +285,53 @@ mod tests {
             vbz_fused::decode_into(&raw, samples.len(), &mut scalar).unwrap();
             assert_eq!(scalar, samples);
             assert_eq!(decode_with_count(&encoded, samples.len()).unwrap(), samples);
+        }
+    }
+
+    /// The SIMD path accepts and rejects exactly what the scalar decoder
+    /// (the previous implementation) does, with the same output.
+    #[test]
+    fn svb_simd_matches_scalar_on_valid_and_damaged_payloads() {
+        for (len, seed, small) in [
+            (0, 1, true),
+            (1, 2, false),
+            (7, 3, true),
+            (8, 4, false),
+            (9, 5, true),
+            (1000, 6, false),
+            (4099, 7, true),
+            (102_400, 8, false),
+        ] {
+            let samples = seeded(len, seed, small);
+            let payload = vbz_fused::encode(&samples);
+            let mut variants = vec![payload.clone()];
+            for cut in [1usize, 2, 3] {
+                if payload.len() >= cut {
+                    variants.push(payload[..payload.len() - cut].to_vec());
+                }
+            }
+            let mut longer = payload.clone();
+            longer.push(0);
+            variants.push(longer);
+            if len % 8 != 0 {
+                // Control bits past `n` are padding and must be ignored.
+                let mut padded = payload.clone();
+                padded[len.div_ceil(8) - 1] |= 0x80;
+                variants.push(padded);
+            }
+            for (i, variant) in variants.iter().enumerate() {
+                let mut scalar = Vec::new();
+                let scalar_ok = vbz_fused::decode_into(variant, len, &mut scalar).is_ok();
+                let mut simd = Vec::new();
+                let simd_ok = decode_svb16(variant, len, &mut simd).is_ok();
+                assert_eq!(simd_ok, scalar_ok, "len {len} variant {i}");
+                if simd_ok {
+                    assert_eq!(simd, scalar, "len {len} variant {i}");
+                }
+            }
+            let mut simd = Vec::new();
+            decode_svb16(&payload, len, &mut simd).unwrap();
+            assert_eq!(simd, samples);
         }
     }
 

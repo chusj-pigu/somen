@@ -24,15 +24,20 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-//!
 
+//! Scalar SVB16 encoder. The scalar decoder is kept as a test oracle for the
+//! SIMD decoder from `svb` (somen-8qt).
+
+#[cfg(test)]
 use std::error::Error;
+#[cfg(test)]
 use std::fmt::Display;
 
 /// Errors that can occur when decoding a StreamVByte-encoded byte slice.
 ///
 /// An empty input with a nonzero sample count produces
 /// [`DecodeError::ControlStreamTooShort`].
+#[cfg(test)]
 #[derive(Debug)]
 pub enum DecodeError {
     /// The data stream ended before all `n` values could be decoded.
@@ -56,6 +61,7 @@ pub enum DecodeError {
     TrailingData,
 }
 
+#[cfg(test)]
 impl Display for DecodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -74,8 +80,10 @@ impl Display for DecodeError {
     }
 }
 
+#[cfg(test)]
 impl Error for DecodeError {}
 
+#[cfg(test)]
 /// Decodes vbz into [i16]
 pub fn decode_into(data: &[u8], n: usize, out: &mut Vec<i16>) -> Result<(), DecodeError> {
     let ctrl_len = n.div_ceil(8);

@@ -187,10 +187,15 @@ nanopore-like signal):
 | Decoder | 4,000 samples | 50,000 | 400,000 |
 | --- | --- | --- | --- |
 | svb-zd, scalar port of slow5lib | 71 Melem/s | 55 | 72 |
-| svb-zd, `svb` 3-pass | 72 | 59 | 68 |
-| svb-zd, `svb` fused SIMD | 220 | 188 | 172 |
-| ex-zd, `svb` | 286 | 265 | 226 |
-| ex-zd, `svb` fused | 238 | 243 | 203 |
+| svb-zd, `svb` 3-pass | 72 (439 with SIMD) | 59 (446) | 68 (491) |
+| svb-zd, `svb` fused | 220 (1,033 with SIMD) | 188 (1,040) | 172 (1,040) |
+| ex-zd, `svb` | 286 (528 with SIMD) | 265 (537) | 226 (423) |
+| ex-zd, `svb` fused | 238 (691 with SIMD) | 243 (734) | 203 (472) |
+
+The first numbers were measured without `svb`'s `simd-auto` feature, which
+is off by default, so they are svb's scalar fallbacks. somen-8qt turned
+`simd-auto` on (runtime AVX2/SSSE3 detection on x86-64, NEON on AArch64);
+the numbers in brackets are with it.
 
 | zstd record (svb-zd body) | 4,000 samples | 50,000 |
 | --- | --- | --- |
@@ -200,9 +205,10 @@ nanopore-like signal):
 
 Decisions:
 
-- svb-zd decodes with `svb::decode_svbzd_fused_into`, about 3x the
-  scalar port. ex-zd uses `svb::decode_exzd_into` (the fused variant is
-  slower). The scalar port stays as a test oracle.
+- svb-zd decodes with `svb::decode_svbzd_fused_into`, about 14x the
+  scalar port with SIMD. ex-zd uses `svb::decode_exzd_fused_into`, which
+  is faster than the 3-pass decoder once SIMD is on (somen-8qt). The
+  scalar port stays as a test oracle.
 - Every fixture slow5tools 1.5.0 wrote decodes to the source POD5 signal,
   and every truncation of an svb-zd or ex-zd payload returns an error.
 - zstd records use libzstd through the `zstd` crate with one context per
@@ -247,8 +253,35 @@ thread, warm page cache, `examples/scan.rs`:
 For scale, `slow5tools view -t 1` takes 7.5 s to rewrite the zstd/svb-zd
 file as uncompressed BLOW5 and 16.3 s for the zlib one (decode plus
 write). Every file gives the same sample checksum. Record decompression
-dominates for zlib. The svb `vbz` decoders are a candidate for speeding up
-POD5 too (somen-8qt).
+dominates for zlib.
+
+### SIMD signal decoding (somen-8qt)
+
+The table above used `svb` without its `simd-auto` feature, so every
+`svb` decoder ran its scalar fallback. somen-8qt enabled `simd-auto` in
+somen-pod5 and somen-slow5 and moved POD5 VBZ onto
+`svb::decode_vbz_fused_into`, which decompresses into a reused per-thread
+buffer instead of a fresh one per row. The somen scalar decoder stays as a
+test oracle: on valid, truncated, lengthened and padded payloads both
+decoders accept and reject the same inputs and give the same samples.
+
+Interleaved runs of the same binaries (`somen-pod5/examples/scan.rs`,
+`somen-slow5/examples/scan.rs`), full signal decode, one thread. The
+machine was slower during this session than for the table above, so
+compare within a row:
+
+| File | Before | After | Runs |
+| --- | --- | --- | --- |
+| POD5 | 4.43 s | 2.64 s | 5 each |
+| BLOW5 zstd, svb-zd | 4.86 s | 2.54 s | 4 each |
+| BLOW5 zstd, ex-zd | 5.13 s | 3.65 s | 4 each |
+
+Switching only the decoder (scalar to `svb` without `simd-auto`) changed
+nothing for POD5 (4.47 s against 4.43 s). The gain is SIMD. With it,
+zstd/svb-zd is the fastest compressed BLOW5 layout, and decoding POD5 and
+zstd/svb-zd BLOW5 cost about the same. Changing ex-zd to the fused
+decoder was within noise end to end (3.70 s against 3.78 s over 5
+interleaved runs) and faster in the codec benchmark, so it is kept.
 
 ## Field mapping to POD5
 

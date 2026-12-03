@@ -136,13 +136,13 @@ pub fn decode_signal(
                 .iter()
                 .map(|&b| i16::from_le_bytes(b)),
         ),
-        // svb's fused SIMD decoder is about 3x faster than a scalar loop
-        // (somen-ikx.4 spike).
+        // svb's fused decoders with runtime SIMD dispatch (`simd-auto`):
+        // about 14x a scalar loop for svb-zd, and the fused ex-zd decoder
+        // beats the 3-pass one at every record size (somen-8qt).
         SignalCompression::SvbZd => svb::decode_svbzd_fused_into(&payload[4..], expected, out)
             .map_err(|e| CodecError::Signal(e.to_string()))?,
-        SignalCompression::ExZd => {
-            svb::decode_exzd_into(payload, out).map_err(|e| CodecError::Signal(e.to_string()))?
-        }
+        SignalCompression::ExZd => svb::decode_exzd_fused_into(payload, out)
+            .map_err(|e| CodecError::Signal(e.to_string()))?,
     }
     let actual = out.len() - start;
     if actual != expected {

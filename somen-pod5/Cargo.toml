@@ -16,6 +16,7 @@ arrow = "59.0.0"
 flatbuffers = "25.12.19"
 memmap2 = "0.9.11"
 somen-core = { path = "../somen-core" }
+svb = { version = "0.3.1", features = ["simd-auto"] }
 uuid = { version = "1.29.3", features = ["v4"] }
 zstd = "0.14.5"
 
