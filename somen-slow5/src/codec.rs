@@ -14,6 +14,9 @@ thread_local! {
     /// (somen-ikx.4 spike).
     static ZSTD: std::cell::RefCell<Option<zstd::bulk::Decompressor<'static>>> =
         const { std::cell::RefCell::new(None) };
+    /// Inflate state for [`decompress_record_prefix`], reused per thread.
+    static INFLATE: std::cell::RefCell<Option<Box<miniz_oxide::inflate::core::DecompressorOxide>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Error decompressing a record or decoding its signal.
@@ -102,6 +105,62 @@ pub fn decompress_record(
         }
     }
     Ok(())
+}
+
+/// Decompresses at least the first `want` bytes of a stored record into
+/// `out` (cleared first), or the whole record if it is shorter.
+///
+/// zlib streams are inflated only as far as needed, as slow5lib does when
+/// indexing: a read id sits in the first bytes. (flate2's streaming API
+/// inflates into a 32 KiB window first, which for typical records is most
+/// of the record.) zstd decodes whole blocks, so it falls back to
+/// [`decompress_record`].
+pub fn decompress_record_prefix(
+    compression: RecordCompression,
+    stored: &[u8],
+    want: usize,
+    out: &mut Vec<u8>,
+) -> Result<(), CodecError> {
+    match compression {
+        RecordCompression::None => {
+            out.clear();
+            out.extend_from_slice(&stored[..want.min(stored.len())]);
+            Ok(())
+        }
+        RecordCompression::Zlib => inflate_prefix(stored, want, out),
+        RecordCompression::Zstd => decompress_record(compression, stored, out),
+    }
+}
+
+/// Inflates the first `want` bytes of a zlib stream into `out`.
+///
+/// The output buffer is non-wrapping and exactly `want` bytes, so
+/// miniz_oxide stops as soon as it is full. Back-references in that prefix
+/// can only point inside it, so no window is needed.
+fn inflate_prefix(stored: &[u8], want: usize, out: &mut Vec<u8>) -> Result<(), CodecError> {
+    use miniz_oxide::inflate::{
+        TINFLStatus,
+        core::{decompress, inflate_flags},
+    };
+
+    out.resize(want, 0);
+    let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
+        | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF
+        | inflate_flags::TINFL_FLAG_IGNORE_ADLER32;
+    let (status, written) = INFLATE.with_borrow_mut(|state| {
+        let state = state.get_or_insert_with(Box::default);
+        state.init();
+        let (status, _, written) = decompress(state, stored, out, 0, flags);
+        (status, written)
+    });
+    out.truncate(written);
+    match status {
+        TINFLStatus::Done | TINFLStatus::HasMoreOutput => Ok(()),
+        other => Err(CodecError::Record(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("zlib: {other:?}"),
+        ))),
+    }
 }
 
 /// Number of samples in a signal payload, read from its header without
@@ -207,6 +266,60 @@ mod svb_zd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_prefix_matches_full_decompression() {
+        use std::io::Write;
+
+        // Repetitive enough for long back-references, plus a non-repeating
+        // tail.
+        let mut data: Vec<u8> = b"0123456789abcdef".repeat(5000);
+        data.extend((0..20_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8));
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(&data).unwrap();
+        let zlib = z.finish().unwrap();
+        let zstd = zstd::bulk::compress(&data, 3).unwrap();
+
+        let mut out = Vec::new();
+        for (compression, stored) in [
+            (RecordCompression::None, &data),
+            (RecordCompression::Zlib, &zlib),
+            (RecordCompression::Zstd, &zstd),
+        ] {
+            for want in [0, 1, 2, 38, 64, 4096, 100_000, data.len(), data.len() + 10] {
+                decompress_record_prefix(compression, stored, want, &mut out).unwrap();
+                let n = want.min(data.len());
+                assert!(out.len() >= n, "{compression:?} {want}");
+                assert_eq!(out[..n], data[..n], "{compression:?} {want}");
+            }
+        }
+        // A zlib stream cut before the wanted bytes is an error; one cut
+        // after them still yields the prefix.
+        for cut in [0, 1, 2, 5] {
+            assert!(
+                decompress_record_prefix(RecordCompression::Zlib, &zlib[..cut], 64, &mut out)
+                    .is_err(),
+                "cut {cut}"
+            );
+        }
+        decompress_record_prefix(
+            RecordCompression::Zlib,
+            &zlib[..zlib.len() / 2],
+            64,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(out[..64], data[..64]);
+        assert!(
+            decompress_record_prefix(
+                RecordCompression::Zlib,
+                &zlib[..zlib.len() / 2],
+                data.len(),
+                &mut out
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn own_svb_zd_matches_svb_crate() {

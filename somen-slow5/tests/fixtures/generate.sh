@@ -9,7 +9,7 @@
 #   2. blue-crab p2s converts each to BLOW5, as users do, and slow5tools merge
 #      joins them into one file with two read groups.
 #   3. slow5tools view writes every compression combination and SLOW5 ASCII,
-#      and slow5tools index writes a .idx for the default file.
+#      and slow5tools index writes a .idx for each file.
 #   4. expected.json records per-read values from the POD5 for the tests.
 set -euo pipefail
 
@@ -32,6 +32,8 @@ for rec in none zlib zstd; do
     done
 done
 "$slow5tools" view base.blow5 -o reads.slow5
-rm -f base.blow5 zlib-svb-zd.blow5.idx
-"$slow5tools" index zlib-svb-zd.blow5
+rm -f base.blow5
+for f in ./*.blow5 ./*.slow5; do
+    "$slow5tools" index "$f"
+done
 sha256sum ./*.blow5 ./*.slow5 ./*.idx source-0.pod5 source-1.pod5 expected.json > SHA256SUMS

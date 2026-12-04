@@ -283,6 +283,46 @@ zstd/svb-zd BLOW5 cost about the same. Changing ex-zd to the fused
 decoder was within noise end to end (3.70 s against 3.78 s over 5
 interleaved runs) and faster in the codec benchmark, so it is kept.
 
+### Index and query (somen-ikx.6)
+
+`somen_slow5::index` reads and writes the `.idx` format above, and
+`Reader::build_index` / `Reader::query` follow somen-pod5: results in file
+order, duplicates once, missing ids reported. Each fetched record's id and
+size are checked against the index, so an index for another file is an
+error rather than wrong records.
+
+- Indexes built by somen-slow5 are byte-identical to `slow5tools index`
+  1.5.0 output for every fixture and for the four 20,000-read benchmark
+  files, and `slow5tools get --index` accepts them.
+- Building an index decodes only read ids. zlib records are inflated just
+  far enough to reach the id (miniz_oxide with a 64-byte non-wrapping output
+  buffer; flate2's streaming API fills a 32 KiB window first, which is most
+  of a typical record). zstd records are decompressed whole, as slow5lib
+  does.
+- Record lengths come from the file, so record buffers now grow with the
+  bytes read instead of being allocated from the length prefix up front.
+
+Benchmark files, one thread, warm cache, `examples/query.rs`:
+
+| File | Build index (somen) | `slow5tools index` | Query every 7th read (2,858) | Filtered scan |
+| --- | --- | --- | --- | --- |
+| BLOW5 zlib, svb-zd | 0.62 to 0.71 s | 0.70 to 0.93 s | 1.4 to 3.1 s | 4.8 to 5.8 s |
+| BLOW5 zstd, svb-zd | 1.7 to 1.8 s | 2.1 s | 0.54 to 1.06 s | 1.4 to 2.0 s |
+| BLOW5 zstd, ex-zd | 1.3 to 1.4 s | 1.7 to 1.8 s | 0.9 to 1.9 s | 1.5 to 1.8 s |
+| BLOW5 none, none | 0.49 to 0.55 s | 0.58 to 0.66 s | 0.34 to 0.46 s | 0.42 to 0.46 s |
+
+Query and scan both decode the signal of the selected reads. Before the
+prefix inflate, building a zlib index took 5.0 to 6.2 s. For comparison,
+`slow5tools get -t 1` on the same 2,858 ids took 1.4 to 3.3 s including
+writing them as uncompressed BLOW5.
+
+The benchmark directory is on virtiofs, where one random 64 KiB read costs
+about 90 us (a plain Python loop of 2,858 seek-and-read calls takes 0.26 to
+0.29 s), so on this machine queries are bound by I/O latency. Query times
+vary up to 2x between runs, more than scans, and the first query after
+other file activity is the slowest; the ranges above cover three to six
+runs each.
+
 ## Field mapping to POD5
 
 Checked against pod5's `pod5_convert_from_fast5.py` (FAST5 to POD5) and the

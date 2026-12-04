@@ -2,4 +2,4 @@
 
 pub mod reader;
 
-pub use reader::{ReadError, Reader};
+pub use reader::{Query, ReadError, Reader};

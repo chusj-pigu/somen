@@ -12,6 +12,7 @@ publish = false
 
 [dependencies]
 flate2 = "1.1"
+miniz_oxide = "0.9.1"
 somen-core = { path = "../somen-core" }
 svb = { version = "0.3.1", features = ["simd-auto"] }
 zstd = "0.14.5"
