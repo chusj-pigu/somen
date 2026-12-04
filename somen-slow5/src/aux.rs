@@ -36,6 +36,23 @@ pub enum Scalar {
 }
 
 impl Scalar {
+    /// The C type name used in headers.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::I8 => "int8_t",
+            Self::I16 => "int16_t",
+            Self::I32 => "int32_t",
+            Self::I64 => "int64_t",
+            Self::U8 => "uint8_t",
+            Self::U16 => "uint16_t",
+            Self::U32 => "uint32_t",
+            Self::U64 => "uint64_t",
+            Self::F32 => "float",
+            Self::F64 => "double",
+            Self::Char => "char",
+        }
+    }
+
     fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "int8_t" => Self::I8,
@@ -94,6 +111,17 @@ impl AuxType {
         } else {
             Self::Scalar(scalar)
         })
+    }
+}
+
+impl fmt::Display for AuxType {
+    /// The type name as written in the header's `#` types line.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Scalar(s) => f.write_str(s.name()),
+            Self::Array(s) => write!(f, "{}*", s.name()),
+            Self::Enum(labels) => write!(f, "enum{{{}}}", labels.join(",")),
+        }
     }
 }
 
@@ -186,6 +214,15 @@ pub enum AuxError {
     },
     /// A record has fewer auxiliary values than the header declares.
     MissingField(String),
+    /// A value to write does not fit its field's type: wrong kind, out of
+    /// range, equal to the type's missing-value sentinel, or an enum value
+    /// without a label.
+    WrongType {
+        /// Field name.
+        field: String,
+        /// The value, debug-formatted.
+        value: String,
+    },
 }
 
 impl fmt::Display for AuxError {
@@ -197,6 +234,9 @@ impl fmt::Display for AuxError {
                 write!(f, "invalid value {text:?} for auxiliary field {field}")
             }
             Self::MissingField(name) => write!(f, "record lacks auxiliary field {name}"),
+            Self::WrongType { field, value } => {
+                write!(f, "value {value} does not fit auxiliary field {field}")
+            }
         }
     }
 }
@@ -241,6 +281,118 @@ pub(crate) fn read_binary(field: &AuxField, bytes: &[u8]) -> Result<(AuxValue, u
             Ok((value, 8 + byte_len))
         }
     }
+}
+
+/// Appends one value in BLOW5 form, the inverse of [`read_binary`].
+/// [`AuxValue::Missing`] becomes the type's sentinel.
+pub(crate) fn write_binary(
+    field: &AuxField,
+    value: &AuxValue,
+    out: &mut Vec<u8>,
+) -> Result<(), AuxError> {
+    let wrong = || AuxError::WrongType {
+        field: field.name.clone(),
+        value: format!("{value:?}"),
+    };
+    match &field.ty {
+        AuxType::Scalar(s) => write_scalar(*s, value, out).ok_or_else(wrong),
+        AuxType::Enum(labels) => {
+            let byte = match value {
+                AuxValue::Missing => u8::MAX,
+                AuxValue::Enum(v) if usize::from(*v) < labels.len() && *v != u8::MAX => *v,
+                _ => return Err(wrong()),
+            };
+            out.push(byte);
+            Ok(())
+        }
+        AuxType::Array(s) => {
+            let start = out.len();
+            out.extend_from_slice(&[0; 8]);
+            let count = match (s, value) {
+                (_, AuxValue::Missing) => 0,
+                (Scalar::Char, AuxValue::String(text)) => {
+                    out.extend_from_slice(text.as_bytes());
+                    text.len()
+                }
+                (Scalar::F32 | Scalar::F64, AuxValue::FloatArray(values)) => {
+                    for v in values {
+                        write_scalar(*s, &AuxValue::Float(*v), out).ok_or_else(wrong)?;
+                    }
+                    values.len()
+                }
+                (_, AuxValue::IntArray(values)) => {
+                    for v in values {
+                        write_int(*s, i128::from(*v), out).ok_or_else(wrong)?;
+                    }
+                    values.len()
+                }
+                (_, AuxValue::UIntArray(values)) => {
+                    for v in values {
+                        write_int(*s, i128::from(*v), out).ok_or_else(wrong)?;
+                    }
+                    values.len()
+                }
+                _ => return Err(wrong()),
+            };
+            out[start..start + 8].copy_from_slice(&(count as u64).to_le_bytes());
+            Ok(())
+        }
+    }
+}
+
+/// Appends a scalar, or returns `None` if the value does not fit.
+fn write_scalar(s: Scalar, value: &AuxValue, out: &mut Vec<u8>) -> Option<()> {
+    match (s, value) {
+        (Scalar::F32, AuxValue::Missing) => out.extend_from_slice(&f32::NAN.to_le_bytes()),
+        (Scalar::F64, AuxValue::Missing) => out.extend_from_slice(&f64::NAN.to_le_bytes()),
+        (Scalar::F32, v) => out.extend_from_slice(&(v.as_f64()? as f32).to_le_bytes()),
+        (Scalar::F64, v) => out.extend_from_slice(&v.as_f64()?.to_le_bytes()),
+        (Scalar::Char, AuxValue::Missing) => out.push(0),
+        (Scalar::Char, AuxValue::Char(c)) if *c != 0 => out.push(*c),
+        (Scalar::Char, _) => return None,
+        (_, AuxValue::Missing) => write_sentinel(s, out),
+        (_, AuxValue::Int(v)) => write_int(s, i128::from(*v), out)?,
+        (_, AuxValue::UInt(v)) => write_int(s, i128::from(*v), out)?,
+        _ => return None,
+    }
+    Some(())
+}
+
+fn write_sentinel(s: Scalar, out: &mut Vec<u8>) {
+    match s {
+        Scalar::I8 => out.extend_from_slice(&i8::MAX.to_le_bytes()),
+        Scalar::I16 => out.extend_from_slice(&i16::MAX.to_le_bytes()),
+        Scalar::I32 => out.extend_from_slice(&i32::MAX.to_le_bytes()),
+        Scalar::I64 => out.extend_from_slice(&i64::MAX.to_le_bytes()),
+        Scalar::U8 => out.extend_from_slice(&u8::MAX.to_le_bytes()),
+        Scalar::U16 => out.extend_from_slice(&u16::MAX.to_le_bytes()),
+        Scalar::U32 => out.extend_from_slice(&u32::MAX.to_le_bytes()),
+        Scalar::U64 => out.extend_from_slice(&u64::MAX.to_le_bytes()),
+        Scalar::F32 | Scalar::F64 | Scalar::Char => unreachable!("handled by write_scalar"),
+    }
+}
+
+/// Appends an integer of type `s`. Values out of range, or equal to the
+/// type's maximum (the missing-value sentinel), do not fit.
+fn write_int(s: Scalar, v: i128, out: &mut Vec<u8>) -> Option<()> {
+    macro_rules! int {
+        ($t:ty) => {{
+            let v = <$t>::try_from(v).ok().filter(|v| *v != <$t>::MAX)?;
+            out.extend_from_slice(&v.to_le_bytes());
+        }};
+    }
+    match s {
+        Scalar::I8 => int!(i8),
+        Scalar::I16 => int!(i16),
+        Scalar::I32 => int!(i32),
+        Scalar::I64 => int!(i64),
+        Scalar::U8 => int!(u8),
+        Scalar::U16 => int!(u16),
+        Scalar::U32 => int!(u32),
+        Scalar::U64 => int!(u64),
+        Scalar::F32 | Scalar::F64 | Scalar::Char => return None,
+    }
+    Some(())
 }
 
 fn scalar_from_le(s: Scalar, b: &[u8]) -> AuxValue {

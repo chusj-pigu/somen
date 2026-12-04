@@ -99,7 +99,7 @@ pub enum RecordCompression {
 impl RecordCompression {
     /// Decodes the header byte. slow5lib's developer-only value 250 is
     /// rejected like any unknown byte.
-    fn from_byte(byte: u8) -> Result<Self, HeaderError> {
+    pub(crate) fn from_byte(byte: u8) -> Result<Self, HeaderError> {
         match byte {
             0 => Ok(Self::None),
             1 => Ok(Self::Zlib),
@@ -114,6 +114,15 @@ impl RecordCompression {
             Self::None => "none",
             Self::Zlib => "zlib",
             Self::Zstd => "zstd",
+        }
+    }
+
+    /// The BLOW5 header byte.
+    pub fn byte(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Zlib => 1,
+            Self::Zstd => 2,
         }
     }
 }
@@ -154,6 +163,15 @@ impl SignalCompression {
             Self::None => "none",
             Self::SvbZd => "svb-zd",
             Self::ExZd => "ex-zd",
+        }
+    }
+
+    /// The BLOW5 header byte.
+    pub fn byte(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::SvbZd => 1,
+            Self::ExZd => 2,
         }
     }
 }
@@ -280,6 +298,37 @@ pub struct ReadGroup {
 }
 
 impl ReadGroup {
+    /// A read group with the given attributes (keys without the `@`).
+    pub fn from_attributes<K, V>(attributes: impl IntoIterator<Item = (K, V)>) -> Self
+    where
+        K: Into<String>,
+        V: Into<String>,
+    {
+        let mut group = Self::default();
+        for (key, value) in attributes {
+            group.insert(key, value);
+        }
+        group
+    }
+
+    /// Sets attribute `key` (without the `@`), replacing any value.
+    ///
+    /// Keys and values must not contain tabs or newlines, and a value of
+    /// `.` means missing; the writer rejects them.
+    pub fn insert(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        let (key, value) = (key.into(), value.into());
+        match self.attributes.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = value,
+            None => self.attributes.push((key, value)),
+        }
+    }
+
+    /// Removes attribute `key`, returning its value.
+    pub fn remove(&mut self, key: &str) -> Option<String> {
+        let i = self.attributes.iter().position(|(k, _)| k == key)?;
+        Some(self.attributes.remove(i).1)
+    }
+
     /// The value of attribute `key` (without the `@`), or `None` if the group
     /// lacks it (`.` in the file).
     pub fn get(&self, key: &str) -> Option<&str> {
@@ -317,6 +366,38 @@ pub struct Header {
 }
 
 impl Header {
+    /// A header for writing: read groups (runs) and auxiliary fields.
+    ///
+    /// The prefix says BLOW5 [`Version::WRITE`] without compression; the
+    /// writer sets the compression it uses.
+    pub fn new(read_groups: Vec<ReadGroup>, aux_fields: Vec<AuxField>) -> Self {
+        Self {
+            prefix: Prefix {
+                version: Version::WRITE,
+                binary: true,
+                read_groups: u32::try_from(read_groups.len()).unwrap_or(u32::MAX),
+                record_compression: RecordCompression::None,
+                signal_compression: SignalCompression::None,
+                header_text_len: None,
+            },
+            read_groups,
+            aux: aux_fields.into(),
+        }
+    }
+
+    /// Read groups, for editing attributes. Use [`Header::push_read_group`]
+    /// to add one.
+    pub fn read_groups_mut(&mut self) -> &mut [ReadGroup] {
+        &mut self.read_groups
+    }
+
+    /// Adds a read group and returns its index (a record's `read_group`).
+    pub fn push_read_group(&mut self, group: ReadGroup) -> u32 {
+        self.read_groups.push(group);
+        self.prefix.read_groups = u32::try_from(self.read_groups.len()).unwrap_or(u32::MAX);
+        self.prefix.read_groups - 1
+    }
+
     /// Parses the header text that follows the prefix: `@` attribute lines,
     /// then the `#` types and `#` names lines. For SLOW5, pass the text after
     /// the `#slow5_version` and `#num_read_groups` lines.

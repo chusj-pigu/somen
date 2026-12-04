@@ -21,6 +21,61 @@ enum Signal {
     Decoded(Vec<i16>),
 }
 
+/// A record's metadata, owned and editable, for writing.
+///
+/// Holds everything but the signal, which the writer takes separately
+/// (`Writer::write_record(&buf, &samples)`, or `Writer::copy_record(&buf,
+/// &source)` to keep the source's encoded signal), as in somen-pod5
+/// (ADR 0001, section 8a).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RecordBuf {
+    /// Read id.
+    pub read_id: String,
+    /// Index of the read's group in the header.
+    pub read_group: u32,
+    /// ADC digitisation.
+    pub digitisation: f64,
+    /// ADC offset.
+    pub offset: f64,
+    /// ADC range.
+    pub range: f64,
+    /// Sampling rate in Hz.
+    pub sampling_rate: f64,
+    /// Auxiliary values, parallel to the header's auxiliary fields.
+    pub aux: Vec<AuxValue>,
+}
+
+impl From<&Record> for RecordBuf {
+    fn from(record: &Record) -> Self {
+        Self {
+            read_id: record.read_id.clone(),
+            read_group: record.read_group,
+            digitisation: record.digitisation,
+            offset: record.offset,
+            range: record.range,
+            sampling_rate: record.sampling_rate,
+            aux: record.aux.clone(),
+        }
+    }
+}
+
+impl RecordBuf {
+    /// Sets auxiliary field `name` of `header`'s schema, returning `false`
+    /// if the header does not declare it. Missing values are filled up to
+    /// the header's field count first.
+    pub fn set_aux(&mut self, header: &Header, name: &str, value: AuxValue) -> bool {
+        let Some(i) = header.aux_index(name) else {
+            return false;
+        };
+        if self.aux.len() < header.aux_fields().len() {
+            self.aux
+                .resize(header.aux_fields().len(), AuxValue::Missing);
+        }
+        self.aux[i] = value;
+        true
+    }
+}
+
 /// One read: the eight primary fields, auxiliary values, and the signal.
 ///
 /// BLOW5 signal stays encoded until asked for, as in somen-pod5, so
@@ -325,6 +380,17 @@ impl Record {
 
     pub(crate) fn buf_mut(&mut self) -> &mut Vec<u8> {
         &mut self.buf
+    }
+
+    /// The still-encoded BLOW5 signal payload and its compression, or
+    /// `None` for SLOW5 text records, whose signal is already decoded.
+    pub(crate) fn encoded_signal(&self) -> Option<(SignalCompression, &[u8])> {
+        match &self.signal {
+            Signal::Encoded { range, compression } => {
+                Some((*compression, &self.buf[range.clone()]))
+            }
+            Signal::Decoded(_) => None,
+        }
     }
 
     /// Parses one SLOW5 text record (without its newline).

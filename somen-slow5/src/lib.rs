@@ -11,8 +11,9 @@
 //! Reads SLOW5 and BLOW5 (every record and signal compression slow5lib
 //! writes: none, zlib or zstd records; none, svb-zd or ex-zd signal).
 //! Reads and writes the slow5tools `.idx` index and queries records by read
-//! id ([`index`], [`Reader::query`]). Writing data files is tracked under
-//! the somen-ikx epic. See `docs/research/raw-formats.md` for the format notes
+//! id ([`index`], [`Reader::query`]). Writes BLOW5 with every compression
+//! pair ([`io::writer`]), including metadata edits through [`RecordBuf`].
+//! Writing SLOW5 text is not supported. See `docs/research/raw-formats.md` for the format notes
 //! and `docs/adr/0002-raw-format-crates.md` for the plan.
 //!
 //! ```no_run
@@ -45,5 +46,5 @@ pub use header::{
     Header, HeaderError, Prefix, ReadGroup, RecordCompression, SignalCompression, Version,
 };
 pub use index::{Index, IndexError};
-pub use io::{ReadError, Reader};
-pub use record::{Record, RecordError};
+pub use io::{ReadError, Reader, WriteError, Writer};
+pub use record::{Record, RecordBuf, RecordError};

@@ -323,6 +323,43 @@ vary up to 2x between runs, more than scans, and the first query after
 other file activity is the slowest; the ranges above cover three to six
 runs each.
 
+### Writer (somen-ikx.7)
+
+`somen_slow5::io::writer` writes BLOW5 with every record and signal
+compression pair, following the somen-pod5 writer (ADR 0001, sections 8
+and 8a): `write_header`, `write_record(&RecordBuf, &samples)`,
+`copy_record(&RecordBuf, &source)` (signal copied without decoding when the
+compression matches) and an explicit `finish` that writes the end marker.
+Header attributes are written in sorted key order, as slow5lib does.
+
+Checked against slow5tools 1.5.0 on the fixtures:
+
+- The prefix and header text are byte-identical for every pair, and so is
+  every uncompressed record body (field layout, auxiliary sentinels, svb-zd
+  and ex-zd coding).
+- With `none` record compression the whole file, and the writer's index,
+  are byte-identical to slow5tools output.
+- zlib and zstd records differ in bytes: slow5tools uses C zlib (level 6
+  matches it exactly) and an older bundled libzstd, while somen uses
+  miniz_oxide and libzstd 1.6 at slow5lib's level 1. No libzstd 1.6 level
+  reproduces the slow5tools frames.
+- `slow5tools view`, `stats` and `get` read files written with all nine
+  pairs; `view` to SLOW5 text gives output identical to viewing the
+  slow5tools original.
+
+Rewriting the 20,000-read zstd/svb-zd benchmark file, one thread, output
+on the same virtiofs disk (`examples/copy.rs` against `slow5tools view -t 1
+-c REC -s SIG`), two runs each:
+
+| Output | somen, signal copied | somen, signal re-encoded | slow5tools |
+| --- | --- | --- | --- |
+| zstd, svb-zd | 5.6 to 6.9 s | 6.1 to 9.1 s | 8.0 to 8.5 s |
+| zstd, ex-zd | 7.3 to 7.5 s | 8.9 to 9.4 s | 8.7 to 9.2 s |
+| zlib, svb-zd | 29.0 to 30.0 s | 30.3 to 32.3 s | 32.6 to 33.7 s |
+
+Output sizes are within 0.2% of slow5tools'. zlib is bound by DEFLATE
+itself. Re-reading the zstd/svb-zd output gives the source checksum.
+
 ## Field mapping to POD5
 
 Checked against pod5's `pod5_convert_from_fast5.py` (FAST5 to POD5) and the

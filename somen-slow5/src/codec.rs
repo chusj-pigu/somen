@@ -107,6 +107,28 @@ pub fn decompress_record(
     Ok(())
 }
 
+/// Encodes `samples` with `compression`, appending the payload to `out`.
+/// Returns the record's `len_raw_signal`: the sample count without signal
+/// compression, the payload length in bytes with it (slow5lib).
+pub fn encode_signal(compression: SignalCompression, samples: &[i16], out: &mut Vec<u8>) -> u64 {
+    let start = out.len();
+    match compression {
+        SignalCompression::None => {
+            out.reserve(samples.len() * 2);
+            for s in samples {
+                out.extend_from_slice(&s.to_le_bytes());
+            }
+            return samples.len() as u64;
+        }
+        SignalCompression::SvbZd => {
+            out.extend_from_slice(&(samples.len() as u32).to_le_bytes());
+            out.extend_from_slice(&svb::encode_svbzd(samples));
+        }
+        SignalCompression::ExZd => out.extend_from_slice(&svb::encode_exzd(samples)),
+    }
+    (out.len() - start) as u64
+}
+
 /// Decompresses at least the first `want` bytes of a stored record into
 /// `out` (cleared first), or the whole record if it is shorter.
 ///
